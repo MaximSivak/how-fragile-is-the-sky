@@ -1,0 +1,10 @@
+name: dataviz
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas
+  - networkx
+  - plotly
+  - streamlit
+  - ipykernel
