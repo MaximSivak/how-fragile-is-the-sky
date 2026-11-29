@@ -19,8 +19,12 @@ FLIGHT_LABELS = {"1": "1 flight (direct)", "2": "2 flights",
 SOURCE = ("Source: AeroSCOPE 2019 (Salgas et al., 2024); airport names: "
           "OurAirports. Network analysis: own calculations.")
 
-# Passed to st.plotly_chart: hides the Plotly toolbar (zoom, save, ...).
-PLOTLY_CONFIG = {"displayModeBar": False}
+# Passed to st.plotly_chart:
+# - displayModeBar: hide the Plotly toolbar (zoom, save, ...);
+# - topojsonURL: load the map outlines (land, borders) from our own folder
+#   static/topojson/ instead of the internet, so maps work offline.
+#   Streamlit serves ./static at app/static/ (see .streamlit/config.toml).
+PLOTLY_CONFIG = {"displayModeBar": False, "topojsonURL": "app/static/topojson/"}
 
 
 def flight_group(n):

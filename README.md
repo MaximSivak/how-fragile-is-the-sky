@@ -18,13 +18,19 @@ An explorable explanation of the resilience of the global air network
    streamlit run app.py
    ```
 
+Once the data files exist, the app works **offline**: the map outlines are
+served from `static/topojson/` (see `.streamlit/config.toml`) instead of
+Plotly's CDN.
+
 ## Data source
 
 - **AeroSCOPE global aviation traffic dataset (2019)**:
   https://zenodo.org/records/10125899
 - Paper: https://doi.org/10.59490/joas.2024.7365
-- Airport and city names: OurAirports, https://ourairports.com/data/ (public domain,
-  downloaded automatically by `prepare_data.py`)
+- Airport, city and country names: OurAirports, https://ourairports.com/data/
+  (public domain, downloaded automatically by `prepare_data.py`)
+- Map outlines: Plotly's world TopoJSON files (https://cdn.plot.ly/un/),
+  stored in `static/topojson/`
 
 The raw CSV (~67 MB) is not stored in this repository.
 
@@ -34,10 +40,11 @@ The raw CSV (~67 MB) is not stored in this repository.
 
 - `routes.csv`: one row per directed airport pair, with yearly seats and
   estimated passengers (`rpk / distance_km`).
-- `airports.csv`: airport code, coordinates, country and continent.
+- `airports.csv`: airport code, name, city, coordinates, country and continent.
 
 Cleaning steps: rows without coordinates or country are dropped, as well as
-loops (same departure and arrival airport). Routes with fewer than 1,000
+loops (same departure and arrival airport). Ulaanbaatar's two codes (UBN for
+domestic, ULN for international flights) are merged into ULN. Routes with fewer than 1,000
 seats per year are removed as noise (~40% of routes, ~0.15% of seats).
 CO₂ and fuel columns are not used.
 
