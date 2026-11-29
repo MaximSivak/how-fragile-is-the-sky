@@ -275,6 +275,56 @@ def flights_bar(counts, total, within):
     return fig
 
 
+# ---------------------------------------------- section 3: close a sky ----
+# Status of each airport after the closures, seen from the origin.
+# Order = drawing order (bottom to top) and legend order.
+CLOSURE_STYLE = {
+    "Unchanged": dict(color=FAR, size=4, symbol="circle"),
+    "Longer trip": dict(color=FOCAL, size=7, symbol="circle"),
+    "Cut off": dict(color=CLOSED, size=7, symbol="circle-open"),
+    "Closed": dict(color=CLOSED, size=6, symbol="x-thin-open"),
+}
+
+
+def closure_map(airports, origin, label, origin_name, route=None):
+    """Map: what closing airports changes for trips from the origin.
+
+    airports: DataFrame with lat, lon, hover and a column "status"
+              (a key of CLOSURE_STYLE); origin excluded.
+    origin:   row (Series) of the origin airport.
+    label:    text written on the map, e.g. "Rome (FCO)".
+    origin_name: e.g. "Rome", used in the legend.
+    route:    optional DataFrame for add_route (the new route after closures).
+    """
+    fig = base_map("World")
+    legend_names = {
+        "Unchanged": "Unchanged",
+        "Longer trip": f"Longer trip from {origin_name}",
+        "Cut off": f"Cut off from {origin_name}",
+        "Closed": "Closed",
+    }
+    for rank, (status, style) in enumerate(CLOSURE_STYLE.items()):
+        part = airports[airports["status"] == status]
+        if len(part) == 0:
+            continue
+        fig.add_trace(go.Scattergeo(
+            lon=part["lon"], lat=part["lat"], mode="markers",
+            name=f"{legend_names[status]} ({len(part):,})", legendrank=rank,
+            marker=dict(size=style["size"], color=style["color"],
+                        symbol=style["symbol"], opacity=0.85,
+                        line=dict(width=1.2, color=style["color"])
+                        if "open" in style["symbol"] else
+                        dict(width=0.3, color="white")),
+            text=part["hover"], hovertemplate="%{text}<extra></extra>",
+        ))
+    if route is not None:
+        add_route(fig, route)
+        if crosses_date_line(route):
+            center_on_pacific(fig, route)
+    add_origin(fig, origin, label, size=13)
+    return fig
+
+
 # -------------------------------------------- section 4: the experiment ----
 def experiment_chart(curves, pct, collapse_pct):
     """Line chart: % of airports closed -> % still in the main network."""

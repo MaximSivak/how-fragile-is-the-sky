@@ -79,15 +79,60 @@ def shortest_route(G, origin, destination):
         return None
 
 
-def average_flights(G, n_sources=300, seed=42):
+def sample_sources(G, n_sources=300, seed=42):
+    """Fixed random sample of starting airports from the main network."""
+    L = largest_component(G)
+    return list(pd.Series(sorted(L)).sample(n_sources, random_state=seed))
+
+
+def average_flights(G, sources=None):
     """Average number of flights between two airports of the main network.
 
-    Exact computation over all pairs is slow, so we take a random sample
-    of starting airports and compute shortest paths from each of them.
+    Exact computation over all pairs is slow, so we start only from a sample
+    of airports. Pass the same `sources` before and after closing airports:
+    then the difference comes from the closures, not from a new random sample
+    (sources that are closed or cut off are skipped).
     """
     L = largest_component(G)
-    sources = pd.Series(list(L)).sample(n_sources, random_state=seed)
+    if sources is None:
+        sources = sample_sources(G)
     lengths = []
     for s in sources:
-        lengths += [d for d in flights_from(L, s).values() if d > 0]
+        if s in L:
+            lengths += [d for d in flights_from(L, s).values() if d > 0]
     return sum(lengths) / len(lengths)
+
+
+# ------------------------------------------------------ closing airports ----
+def close_airports(G, closed):
+    """Copy of the network without the closed airports (and their routes)."""
+    H = G.copy()
+    H.remove_nodes_from(closed)
+    return H
+
+
+def connected_pairs(G):
+    """Number of airport pairs that can reach each other (any number of flights).
+
+    Inside a connected part of n airports every pair is connected:
+    n * (n - 1) / 2 pairs. We add this up over all parts.
+    """
+    return sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(G))
+
+
+def pairs_cut_off(G, H, closed):
+    """Pairs of OPEN airports that were connected before and are not after.
+
+    Pairs with a closed airport are not counted: they are obviously lost.
+    """
+    before_open = 0
+    for component in nx.connected_components(G):
+        n_open = len(component - set(closed))
+        before_open += n_open * (n_open - 1) // 2
+    return before_open - connected_pairs(H)
+
+
+def passengers_cancelled(routes, closed):
+    """Passengers (2019) on all flights to or from a closed airport."""
+    hit = routes["origin"].isin(closed) | routes["destination"].isin(closed)
+    return routes.loc[hit, "passengers"].sum()
