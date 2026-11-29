@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.request import urlretrieve
 
 import pandas as pd
+import pycountry
 
 RAW_FILE = "AeroSCOPE_global_aviation_traffic_dataset_26_09.csv"
 OUT_DIR = Path("data")
@@ -139,7 +140,19 @@ def add_names(airports):
                                           "name": "country_name"})
     airports = airports.merge(countries, on="country", how="left")
     airports["country_name"] = airports["country_name"].fillna(airports["country"])
+    airports["country_iso3"] = airports["country"].map(iso3)
     return airports
+
+
+def iso3(code):
+    """Two-letter country code -> three-letter code (IT -> ITA).
+
+    Plotly's country map (choropleth) identifies countries by ISO-3 codes.
+    Kosovo (XK) has no official ISO code; XKX is the common convention.
+    """
+    if code == "XK":
+        return "XKX"
+    return pycountry.countries.get(alpha_2=code).alpha_3
 
 
 def main():

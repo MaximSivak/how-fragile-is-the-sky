@@ -9,9 +9,9 @@ import pandas as pd
 import streamlit as st
 
 import charts
-from network import (average_flights, build_graph, close_airports, flights_from,
-                     largest_component, load_data, pairs_cut_off,
-                     passengers_cancelled, sample_sources, shortest_route)
+from network import (average_flights, build_graph, close_airports, country_losses,
+                     flights_from, largest_component, load_data,
+                     passengers_cancelled, shortest_route)
 
 st.set_page_config(page_title="How fragile is the sky?", layout="wide")
 
@@ -40,42 +40,65 @@ def get_graph():
 
 
 @st.cache_data
-def get_sources():
-    """Fixed sample of 300 starting airports for the average number of
-    flights; the same sample is used before and after closures."""
-    return sample_sources(get_graph())
-
-
-@st.cache_data
 def get_average_flights():
-    return average_flights(get_graph(), get_sources())
+    return average_flights(get_graph())
 
 
-@st.cache_data
+@st.cache_resource(max_entries=10)
+def get_closed_graph(closed):
+    """Network without the closed airports (kept for the last 10 scenarios)."""
+    return close_airports(get_graph(), closed)
+
+
 def closure_impact(closed):
-    """Network-wide effect of closing the airports in `closed` (a tuple).
-
-    Cached: each scenario takes ~3 s the first time, then it is instant.
-    """
+    """Network-wide effect of closing the airports in `closed` (a tuple)."""
     routes, airports = get_data()
     G = get_graph()
-    H = close_airports(G, closed)
-    total = len(airports)
+    H = get_closed_graph(closed)
     main_before = set(largest_component(G))
     main_after = set(largest_component(H))
+    country_of = dict(zip(airports["iata"], airports["country"]))
+    inside = routes["origin"].isin(closed) & routes["destination"].isin(closed)
+    domestic = inside & (routes["origin"].map(country_of)
+                         == routes["destination"].map(country_of))
+    passengers = passengers_cancelled(routes, closed)
     return {
-        "main_share": 100 * len(main_after) / total,
+        "passengers": passengers,
+        # Mention domestic flights only if they are a real part of the total
+        # (e.g. United States), not for one tiny route (Dubai has two airports).
+        "has_domestic": routes.loc[domestic, "passengers"].sum() >= 0.05 * passengers,
         # open airports that were in the main network and are not any more
         "lost_main": len(main_before - main_after - set(closed)),
-        "pairs_cut": pairs_cut_off(G, H, closed),
-        "passengers": passengers_cancelled(routes, closed),
-        "avg_flights": average_flights(H, get_sources()),
     }
 
 
 @st.cache_data
 def get_robustness():
     return pd.read_csv("data/robustness.csv")
+
+
+@st.cache_data
+def get_robustness_states():
+    """Open airports in / out of the main network at each whole % (0-20),
+    for the random run (seed 0) and hubs-first, with their coordinates."""
+    _, airports = get_data()
+    states = pd.read_csv("data/robustness_states.csv")
+    return states.merge(airports[["iata", "lat", "lon"]], on="iata")
+
+
+@st.cache_data
+def main_network_size():
+    """Number of airports in the main network (the experiment's 100%)."""
+    return len(largest_component(get_graph()))
+
+
+@st.cache_data
+def share_within_three(origin):
+    """Share of the world's other airports reachable within 3 flights."""
+    _, airports = get_data()
+    flights = flights_from(get_graph(), origin)
+    within = sum(1 for code, n in flights.items() if 1 <= n <= 3)
+    return within / (len(airports) - 1)
 
 
 @st.cache_resource
@@ -132,8 +155,8 @@ def placeholder(what):
 # ------------------------------------------------------------- sections ----
 def hero(routes, airports):
     st.title("How fragile is the sky?")
-    st.markdown("*What happens to the world's air network when countries "
-                "close their skies, seen from Rome.*")
+    st.markdown("*What happens to the world's air network when skies close, "
+                "starting from Rome.*")
     st.write(
         "In April 2010, a volcanic ash cloud from Iceland grounded flights "
         "across most of Europe for days. Skies close more often than we "
@@ -147,8 +170,18 @@ def hero(routes, airports):
     c1, c2, c3 = st.columns(3)
     c1.metric("Airports", f"{len(airports):,}")
     c2.metric("Routes", f"{n_routes:,}")
-    c3.metric("Passenger segments (2019)", f"{passengers_bn:.1f} bn")
+    c3.metric("Passengers flown (2019)", f"{passengers_bn:.1f} billion",
+              help="Each flight counts separately: a trip with one connection "
+                   "counts twice.")
     st.caption(charts.SOURCE)
+
+    # Navigation: links to the anchors of the section headers.
+    st.markdown(
+        "[1 · The world is small](#world-small) → "
+        "[2 · Hubs make it small](#hubs) → "
+        "[3 · Close a country](#close-a-country) → "
+        "[4 · Break the hubs](#break-the-hubs)"
+    )
 
 
 # Options of the "within N flights" control -> flight group.
@@ -196,7 +229,7 @@ def airport_label(code):
 
 
 def section_rome(routes, airports):
-    st.header("1 · The world from Rome")
+    st.header("1 · The world from Rome", anchor="world-small")
 
     # The airport selectors are drawn BELOW the map, but the title and map
     # above need their values. Streamlit keeps widget values in
@@ -294,7 +327,7 @@ def section_rome(routes, airports):
                 if n_unreachable else "")
         st.caption("Dot size: number of direct destinations. Lines: direct flights. "
                    "Labels: busiest airport of each continent. Route: fewest "
-                   "flights, busiest option. " + note + charts.SOURCE)
+                   "flights, busiest option. " + note)
 
     # --- below the map: airport selectors (1/3) and bars (2/3) ---
     select_col, bar_col = st.columns([1, 2])
@@ -318,223 +351,196 @@ def section_rome(routes, airports):
 
 
 def section_hubs():
-    st.header("2 · A few giants hold the network together")
-    st.subheader("Most airports have a handful of routes; "
-                 "a few hubs have hundreds.")
+    st.header("2 · Hubs make the world small", anchor="hubs")
+    st.subheader("Most airports have a handful of routes; a few hundred hubs "
+                 "connect them all.")
     placeholder("degree distribution (real vs random) and top-10 hubs "
                 "by destinations, passengers or bridges.")
 
 
-# Preset scenarios for section 3 (ISO country codes).
+# Preset scenarios for section 3 (ISO country codes), in display order.
 PRESETS = {
-    "Gulf hubs": ["AE", "QA"],
     # Approximation of the countries whose airspace closed in April 2010.
     "2010 ash cloud": ["GB", "IE", "NO", "SE", "FI", "DK", "DE", "NL", "BE", "PL"],
     "United States": ["US"],
+    "China": ["CN"],
+    "Gulf hubs": ["AE", "QA"],
+}
+
+# One line under the pills. Checked against the data: the US and China are
+# the two largest markets (departing passengers); after closing the Gulf,
+# most rerouted trips between big airports transfer in London and Istanbul.
+PRESET_NOTES = {
+    "2010 ash cloud": "April 2010: volcanic ash closed most of northern "
+                      "Europe's airspace.",
+    "United States": "The world's largest air market.",
+    "China": "Asia's largest air market.",
+    "Gulf hubs": "The world's biggest transfer hubs, and yet the network "
+                 "reroutes via London and Istanbul.",
 }
 
 
-def apply_preset(countries):
-    """Button callback: switch to country mode and select these countries.
+def preset_changed():
+    """Callback of the scenario pills: fill the country list with the preset.
 
-    Streamlit runs callbacks BEFORE redrawing the page, so the radio and
-    the multiselect below already show the new values.
+    Streamlit runs callbacks BEFORE redrawing the page, so the multiselect
+    below already shows the new countries.
     """
-    st.session_state["close_mode"] = "Countries"
-    st.session_state["closed_countries"] = countries
-    st.session_state["closed_airports"] = []
+    preset = st.session_state["preset"]
+    st.session_state["closed_countries"] = list(PRESETS[preset]) if preset else []
 
 
-def millions(x):
-    """172_100_000 -> "172 million"; 450_000 -> "0.5 million"."""
-    return f"{x / 1e6:,.0f} million" if x >= 1e6 else f"{x / 1e6:.1f} million"
+def countries_changed():
+    """Callback of the country list: keep the pill only if it still matches."""
+    chosen = sorted(st.session_state["closed_countries"])
+    matching = [name for name, codes in PRESETS.items() if sorted(codes) == chosen]
+    st.session_state["preset"] = matching[0] if matching else None
 
 
-def airports_word(n):
-    """1 -> "1 airport", 5 -> "5 airports"."""
-    return f"{n:,} airport" + ("" if n == 1 else "s")
+def headline(passenger_share, cut_share):
+    """Short verdict from the numbers, e.g.
+    "The network barely notices, but 1 in 4 passengers loses their flight."
 
-
-def join_names(names, limit=4):
-    """["A", "B", "C"] -> "A, B and C"; long lists are shortened."""
-    if len(names) > limit:
-        return ", ".join(names[:limit - 1]) + f" and {len(names) - limit + 1} more"
-    if len(names) == 1:
-        return names[0]
-    return ", ".join(names[:-1]) + " and " + names[-1]
-
-
-@st.cache_resource(max_entries=10)
-def get_closed_graph(closed):
-    """Network without the closed airports (kept for the last 10 scenarios)."""
-    return close_airports(get_graph(), closed)
-
-
-def closure_controls(airports):
-    """Presets, Countries/Airports switch and the list of what to close.
-
-    Returns (closed airport codes as a sorted tuple, readable names).
+    passenger_share: share (0-1) of world passengers on cancelled flights.
+    cut_share: share (0-1) of open airports that lose all connections.
     """
-    preset_cols = st.columns(len(PRESETS) + 1)
-    for col, (label, codes) in zip(preset_cols, PRESETS.items()):
-        col.button(label, on_click=apply_preset, args=(codes,), width="stretch")
-    preset_cols[-1].button("Reset", on_click=apply_preset, args=([],),
-                           width="stretch")
-
-    mode_col, pick_col = st.columns([1, 3])
-    with mode_col:
-        mode = st.radio("Close", ["Countries", "Airports"], key="close_mode",
-                        horizontal=True)
-    with pick_col:
-        if mode == "Countries":
-            country_names = dict(zip(airports["country"], airports["country_name"]))
-            options = sorted(country_names, key=country_names.get)
-            picked = st.multiselect("Countries to close", options,
-                                    key="closed_countries",
-                                    format_func=country_names.get,
-                                    placeholder="Type a country")
-            closed = airports.loc[airports["country"].isin(picked), "iata"]
-            names = [country_names[c] for c in picked]
-        else:
-            picked = st.multiselect("Airports to close", airport_options(airports),
-                                    key="closed_airports",
-                                    format_func=airport_label,
-                                    placeholder="Type a city, code or country")
-            closed = picked
-            names = [f"{place_name(c)} ({c})" for c in picked]
-    return tuple(sorted(set(closed))), names
+    network = ("The network barely notices" if cut_share < 0.01
+               else "The network takes a hit")
+    if passenger_share < 0.01:
+        return f"{network}, and fewer than 1 in 100 passengers lose their flight."
+    one_in = round(1 / passenger_share)
+    return f"{network}, but 1 in {one_in} passengers loses their flight."
 
 
-def closure_status(code, closed, before, after):
-    """What happened to the trip from the origin to this airport."""
-    if code in closed:
-        return "Closed"
-    if code in before and code not in after:
-        return "Cut off"
-    if code in after and after[code] > before[code]:
-        return "Longer trip"
-    return "Unchanged"
+def losses_insight(losses, closed_countries, airports, n=8):
+    """One sentence about the hardest-hit countries, only if the data
+    supports it; otherwise None.
+
+    - more than half of the top n are small (< 5 million departing
+      passengers a year)                     -> small, dependent places;
+    - else more than half of the top n are on the same continent as a
+      closed country                         -> nearby countries.
+    """
+    top = losses.nlargest(n, "share_lost")
+    if (top["passengers_total"] < 5e6).sum() > n / 2:
+        return "Small, dependent places are hit hardest."
+    continent_of = airports.drop_duplicates("country").set_index("country")["continent"]
+    closed_continents = set(continent_of[closed_countries])
+    if top["country"].map(continent_of).isin(closed_continents).sum() > n / 2:
+        return "Nearby countries that use them as a gateway lose most."
+    return None
 
 
-def section_close(airports):
-    st.header("3 · Close a sky")
-    st.subheader("Close a country's airspace and see who gets cut off.")
+def section_close(routes, airports):
+    st.header("3 · Close a sky", anchor="close-a-country")
+    st.subheader("Close a country: other hubs take over, but millions lose "
+                 "their flights.")
 
     origin = st.session_state.get("origin", "FCO")       # chosen in section 1
-    destination = st.session_state.get("destination")
     name = place_name(origin)
-    st.write(
-        "Choose one or more countries (or single airports) to close. All "
-        f"flights to and from them disappear. The map shows how the trip "
-        f"from {name} changes."
-    )
+
+    # First visit: start with the 2010 ash cloud.
+    if "preset" not in st.session_state:
+        st.session_state["preset"] = "2010 ash cloud"
+        st.session_state["closed_countries"] = list(PRESETS["2010 ash cloud"])
 
     with st.container(border=True):
-        closed, closed_names = closure_controls(airports)
+        close_panel(routes, airports, origin, name)
 
-        # --- network-wide numbers, compared with "nothing closed" ---
-        base = closure_impact(())
-        with st.spinner("Recomputing the network…"):
-            impact = closure_impact(closed)
-        changed = len(closed) > 0
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Airports still in the main network",
-                  f"{impact['main_share']:.1f}%",
-                  f"{impact['main_share'] - base['main_share']:+.1f} pp"
-                  if changed else None)
-        m2.metric("Airport pairs cut off", f"{impact['pairs_cut']:,}")
-        m3.metric("Passengers on cancelled flights (2019)",
-                  millions(impact["passengers"]) if changed else "0")
-        # More flights is worse: "inverse" shows an increase in red.
-        m4.metric("Avg. flights between airports", f"{impact['avg_flights']:.2f}",
-                  f"{impact['avg_flights'] - base['avg_flights']:+.2f}"
-                  if changed else None, delta_color="inverse")
+    # Bridge to section 4.
+    st.markdown("*Hubs are spread across many countries, so when one region "
+                "closes, others take over. But what if the biggest hubs closed "
+                "everywhere at once?*")
 
-        if not changed:
-            st.info("Try a preset above, or pick a country.")
 
-        # --- what changes for trips from the origin ---
-        G = get_graph()
-        H = get_closed_graph(closed)
-        origin_closed = origin in closed
-        before = flights_from(G, origin)
-        after = {} if origin_closed else flights_from(H, origin)
+def close_panel(routes, airports, origin, name):
+    """Everything inside the box of section 3: controls, numbers, map, bars."""
+    # --- controls: scenario pills, a note, one country list ---
+    st.pills("Scenario", list(PRESETS), key="preset", on_change=preset_changed)
+    if st.session_state["preset"]:
+        st.caption(PRESET_NOTES[st.session_state["preset"]])
+    country_names = dict(zip(airports["country"], airports["country_name"]))
+    st.multiselect("Countries to close", sorted(country_names, key=country_names.get),
+                   key="closed_countries", on_change=countries_changed,
+                   format_func=country_names.get, placeholder="Type a country")
+    closed_countries = st.session_state["closed_countries"]
+    closed = tuple(sorted(airports.loc[airports["country"].isin(closed_countries),
+                                       "iata"]))
+    if not closed:
+        st.info("Pick a scenario or a country.")
+        return
 
-        df = airports[airports["iata"] != origin].copy()
-        if origin_closed:
-            # Every trip from a closed airport is "cut off": not informative.
-            df["status"] = ["Closed" if c in closed else "Unchanged" for c in df["iata"]]
-        else:
-            df["status"] = [closure_status(c, closed, before, after) for c in df["iata"]]
-        df["hover"] = (
-            "<b>" + df["iata"] + " · " + df["name"] + "</b><br>"
-            + df["city"] + ", " + df["country_name"] + "<br>Flights from " + name + ": "
-            + [f"{before.get(c, '–')} → "
-               + ("closed" if c in closed else str(after.get(c, "cut off")))
-               for c in df["iata"]]
-        )
+    impact = closure_impact(closed)
+    G = get_graph()
 
-        # The route chosen in section 1, after the closures.
-        route_after = None
-        if destination and destination != origin and not origin_closed \
-                and destination not in closed:
-            route_after = shortest_route(H, origin, destination)
+    # --- verdict + three compact number rows ---
+    passenger_share = impact["passengers"] / routes["passengers"].sum()
+    open_airports = len(airports) - len(closed)
+    cut_share = impact["lost_main"] / open_airports
+    st.markdown(f"**{headline(passenger_share, cut_share)}**")
 
-        origin_row = airports[airports["iata"] == origin].iloc[0]
-        st.plotly_chart(
-            charts.closure_map(df, origin_row, f"{name} ({origin})", name,
-                               route_table(route_after, airports)
-                               if route_after else None),
-            width="stretch", config=charts.PLOTLY_CONFIG)
+    domestic = " (incl. domestic)" if impact["has_domestic"] else ""
+    rows = [
+        (f"{100 * passenger_share:.0f}%",
+         f"of the world's air passengers are on cancelled flights{domestic}",
+         passenger_share, charts.CLOSED_COUNTRY),
+        (f"{impact['lost_main']:,}",
+         "airports outside the closed countries lose all connections",
+         cut_share, charts.FOCAL),
+    ]
+    if origin in closed:
+        rows.append(("–", f"{name} itself is closed", 1, charts.CLOSED_COUNTRY))
+    else:
+        direct = set(G[origin])                      # direct destinations
+        n_closed = len(direct & set(closed))
+        rows.append((f"{n_closed}/{len(direct)}",
+                     f"direct destinations from {name} closed",
+                     n_closed / len(direct), charts.CLOSED_COUNTRY))
+    st.plotly_chart(charts.stat_rows(rows), width="stretch",
+                    config=charts.STATIC_MAP_CONFIG)
 
-        # --- automatic text built from the numbers ---
-        if origin_closed:
-            st.warning(f"{name} itself is closed. Choose another airport in "
-                       "section 1 to see trips from there.")
-        if changed:
-            longer = int((df["status"] == "Longer trip").sum())
-            cut = int((df["status"] == "Cut off").sum())
-            lost = impact["lost_main"]
-            text = (f"Closing **{join_names(closed_names)}** cancels flights carrying "
-                    f"**{millions(impact['passengers'])}** passengers a year. "
-                    f"**{airports_word(lost)}** "
-                    f"{'loses' if lost == 1 else 'lose'} every connection "
-                    "to the main network")
-            if not origin_closed:
-                text += (f", and from **{name}** the trip gets longer to "
-                         f"**{airports_word(longer)}**")
-                if cut:
-                    text += f" while **{cut:,}** cannot be reached at all"
-            st.markdown(text + ".")
+    # --- map (60%) and hardest-hit countries (40%) side by side ---
+    losses = country_losses(routes, airports, closed_countries)
+    closed_df = (airports[airports["country"].isin(closed_countries)]
+                 .drop_duplicates("country")[["country_iso3", "country_name"]])
+    hardest = losses.nlargest(3, "share_lost")["country"]
+    view = charts.fit_view([
+        airports[airports["country"].isin(closed_countries)],
+        airports[airports["country"].isin(hardest)],
+    ])
+    first = losses.nlargest(1, "share_lost").iloc[0]
 
-        if destination and destination != origin and changed and not origin_closed:
-            target = f"{place_name(destination)} ({destination})"
-            was = describe_route(shortest_route(G, origin, destination), airports)
-            if destination in closed:
-                now = "the destination is closed"
-            elif route_after:
-                now = describe_route(route_after, airports)
-            else:
-                now = "no connection any more"
-            if now == was:
-                st.markdown(f"Your route {name} → {target}: unchanged, **{was}**.")
-            else:
-                st.markdown(f"Your route {name} → {target}: before **{was}**; "
-                            f"now **{now}**.")
-
-        st.caption("Pairs cut off: pairs of open airports that were connected "
-                   "before and are not after. " + charts.SOURCE)
+    map_col, bar_col = st.columns([3, 2])
+    with map_col:
+        st.plotly_chart(charts.loss_map(losses, closed_df, view),
+                        width="stretch", config=charts.STATIC_MAP_CONFIG)
+        st.caption("Harm spreads to neighbours and dependent territories. "
+                   "Dark grey: closed. Colour: share of each country's departing "
+                   "passengers whose flight went to a closed country.")
+    with bar_col:
+        st.markdown(f"**{first['country_name']} loses "
+                    f"{100 * first['share_lost']:.0f}% of its departing "
+                    "passengers' flights**")
+        st.plotly_chart(charts.losses_bar(losses), width="stretch",
+                        config=charts.STATIC_MAP_CONFIG)
+        insight = losses_insight(losses, closed_countries, airports)
+        if insight:
+            st.write(insight)
 
 
 def section_experiment(curves):
-    st.header("4 · Accidents vs attacks")
+    st.header("4 · Accidents vs attacks", anchor="break-the-hubs")
 
     collapse_pct = collapse_point(curves)
     at_collapse = curves[curves["pct_closed"] == collapse_pct].iloc[0]
     before = curves[curves["pct_closed"] < collapse_pct].iloc[-1]
 
-    st.subheader("Random closures barely hurt. Closing the biggest hubs breaks "
-                 f"the network once about {collapse_pct:.0f}% of airports are closed.")
+    # Number of airports closed at the collapse (the experiment runs on the
+    # main network, so its size is 100%).
+    n_collapse = round(collapse_pct / 100 * main_network_size())
+    st.subheader("Random closures barely hurt. Closing the biggest hubs everywhere "
+                 f"breaks the network once about {collapse_pct:.0f}% of airports "
+                 f"({n_collapse:,}) are closed.")
     st.write(
         "We closed airports step by step in three ways: at random, biggest "
         "hubs first, and best \"bridges\" first. Random failures degrade the "
@@ -554,12 +560,27 @@ def section_experiment(curves):
     with chart_col:
         st.plotly_chart(charts.experiment_chart(curves, pct, collapse_pct),
                         width="stretch", config=charts.PLOTLY_CONFIG)
-        st.caption(charts.SOURCE + " Random: mean of 10 runs, band = min–max.")
+        st.caption("Random: mean of 10 runs, band = min–max.")
     with tiles_col:
         st.metric("Random · grey line and band", f"{row['random_mean']:.0f}%")
         st.metric("Hubs first · thick orange line", f"{row['hubs']:.0f}%")
         st.metric("Bridges first · dashed blue line", f"{row['bridges']:.0f}%")
         st.caption(f"Airports still in the main network after closing {pct}%.")
+
+    # --- two small maps, in step with the slider (precomputed states) ---
+    states = get_robustness_states()
+    n_closed = round(pct / 100 * main_network_size())
+    random_col, hubs_col = st.columns(2)
+    for col, strategy, title in [(random_col, "random", "Random closures"),
+                                 (hubs_col, "hubs", "Hubs first")]:
+        state = states[(states["strategy"] == strategy) & (states["pct"] == pct)]
+        connected = int(state["in_main"].sum())
+        with col:
+            st.markdown(f"**{title}:** {connected:,} airports still connected")
+            st.plotly_chart(charts.network_state_map(state), width="stretch",
+                            config=charts.STATIC_MAP_CONFIG)
+    st.caption(f"{n_closed:,} airports closed (not shown). Blue: in the main network. "
+               "Grey: open but cut off from it. Random map: one fixed run (seed 0).")
 
     st.info("This is a known property of \"scale-free\" networks: robust to "
             "random failures, fragile to targeted attacks.")
@@ -568,14 +589,16 @@ def section_experiment(curves):
 def section_takeaways(curves):
     st.header("5 · What we learned")
     st.subheader("The sky is robust to accidents and fragile to targeted closures.")
+    in_ten = round(10 * share_within_three("FCO"))        # computed, not typed
     st.markdown(
-        "1. **Small world:** from Rome, almost any airport is 1–3 flights away.\n"
-        "2. **Hubs and bridges:** a few airports (Frankfurt, Dubai, Atlanta, "
-        "and small but strategic ones like Anchorage) hold the network together.\n"
-        "3. **Fragility:** random closures cost little; closing the right "
-        f"{collapse_point(curves):.0f}% of airports breaks the network apart. "
-        "What matters is *which* sky "
-        "closes, not how many."
+        f"1. **Small world:** from Rome, {in_ten} in 10 airports are within "
+        "three flights.\n"
+        "2. **Redundancy:** hubs make the world small, and there are many of "
+        "them. When a country or region closes, others take over, but "
+        "passengers pay the price, especially in small, dependent places.\n"
+        "3. **Fragility:** random closures cost little; closing the biggest "
+        "hubs everywhere at once breaks the network apart. What matters is "
+        "*which* airports close, not *where*."
     )
     st.write("Hub concentration is efficient, but it puts global connectivity "
              "in the hands of a few places.")
@@ -596,7 +619,7 @@ def section_limitations():
             "- Routes with fewer than 1,000 seats per year are removed (−40% of routes, "
             "−0.15% of seats, −610 small airports, mostly in North America): "
             "mostly one-off charter, ferry and private flights.\n"
-            "- Nodes are airports, not cities (London has 5); Istanbul appears with "
+            "- Nodes are airports, not cities (London has several); Istanbul appears with "
             "two codes (IST and ISL) in 2019.\n"
             "- 41 airports in 15 small local networks (island hoppers, secondary city "
             "airports such as Kinshasa N'dolo) have no air link to the main network "
@@ -612,12 +635,22 @@ def section_limitations():
             "Routes (\"Find your route\") have the fewest flights; among equally short "
             "routes, the one with the most seats is shown. Ulaanbaatar appears under two "
             "codes in the data (UBN for domestic, ULN for international flights); they "
-            "are merged into ULN.\n\n"
-            "**Sources.** AeroSCOPE dataset (Zenodo 10125899); Salgas et al. 2024, "
-            "[doi.org/10.59490/joas.2024.7365](https://doi.org/10.59490/joas.2024.7365). "
-            "Airport and city names: [OurAirports](https://ourairports.com/data/) "
-            "(public domain). Built with Python, pandas, NetworkX, Plotly and Streamlit."
+            "are merged into ULN."
         )
+
+    st.markdown("#### Sources")
+    st.markdown(
+        "- **Flights and passengers:** AeroSCOPE global aviation traffic dataset, "
+        "2019 ([Zenodo 10125899](https://zenodo.org/records/10125899)). "
+        "Paper: Salgas et al. (2024), Journal of Open Aviation Science, "
+        "[doi.org/10.59490/joas.2024.7365](https://doi.org/10.59490/joas.2024.7365).\n"
+        "- **Airport, city and country names:** "
+        "[OurAirports](https://ourairports.com/data/) (public domain).\n"
+        "- **Country codes (ISO 3166):** pycountry.\n"
+        "- **Map outlines:** Plotly world TopoJSON (UN geodata), served locally.\n"
+        "- **Tools:** Python, pandas, NetworkX, Plotly and Streamlit. "
+        "Network analysis: own calculations."
+    )
 
 
 # ----------------------------------------------------------------- page ----
@@ -630,7 +663,7 @@ section_rome(routes, airports)
 st.divider()
 section_hubs()
 st.divider()
-section_close(airports)
+section_close(routes, airports)
 st.divider()
 section_experiment(curves)
 st.divider()

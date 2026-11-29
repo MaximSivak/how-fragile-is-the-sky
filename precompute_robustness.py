@@ -6,7 +6,11 @@ the share of airports still in the largest connected network:
   - hubs:    most direct destinations (degree) first
   - bridges: highest betweenness first
 
-This takes about a minute, so we do it once and save data/robustness.csv.
+This takes a while, so we do it once and save:
+  - data/robustness.csv: the curves (for the line chart);
+  - data/robustness_states.csv: for every whole % from 0 to 20, which open
+    airports are in the main network and which are cut off, for the random
+    run with seed 0 and for hubs-first (for the two small maps).
 Run after prepare_data.py:  python precompute_robustness.py
 """
 import random
@@ -20,7 +24,9 @@ from network import build_graph, largest_component, load_data
 MAX_PCT = 20          # close up to 20% of airports
 STEP_PCT = 0.5        # one point every 0.5%
 N_RANDOM_RUNS = 10    # random closures are repeated to show the spread
+MAP_SEED = 0          # the random run shown on the small map
 OUT_FILE = "data/robustness.csv"
+STATES_FILE = "data/robustness_states.csv"
 
 
 def survival_curve(graph, order, pcts):
@@ -41,6 +47,25 @@ def survival_curve(graph, order, pcts):
         biggest = max(nx.connected_components(H), key=len) if len(H) else []
         shares.append(100 * len(biggest) / total)
     return shares
+
+
+def network_states(graph, order, pcts, strategy):
+    """For each % in pcts: every OPEN airport, in the main network or not.
+
+    Returns a DataFrame (strategy, pct, iata, in_main). Closed airports are
+    left out: the map does not show them.
+    """
+    total = graph.number_of_nodes()
+    H = graph.copy()
+    removed = 0
+    rows = []
+    for pct in pcts:
+        target = int(round(pct / 100 * total))
+        H.remove_nodes_from(order[removed:target])
+        removed = target
+        main = max(nx.connected_components(H), key=len)
+        rows += [(strategy, pct, code, int(code in main)) for code in H]
+    return pd.DataFrame(rows, columns=["strategy", "pct", "iata", "in_main"])
 
 
 def main():
@@ -72,8 +97,16 @@ def main():
         "bridges": survival_curve(L, bridges_order, pcts),
     })
     result.to_csv(OUT_FILE, index=False)
-
     print(result[result["pct_closed"] % 5 == 0].round(1).to_string(index=False))
+
+    # States for the two small maps: whole percentages (the slider's steps).
+    random.seed(MAP_SEED)
+    random_order = random.sample(list(L), len(L))   # same as run 0 above
+    whole = list(range(0, MAX_PCT + 1))
+    states = pd.concat([network_states(L, random_order, whole, "random"),
+                        network_states(L, hubs_order, whole, "hubs")])
+    states.to_csv(STATES_FILE, index=False)
+    print(f"Saved {len(states):,} airport states to {STATES_FILE}")
 
 
 if __name__ == "__main__":

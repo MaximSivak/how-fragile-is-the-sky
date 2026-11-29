@@ -1,5 +1,7 @@
 """Colours and Plotly figures for the app (one function per chart)."""
+import numpy as np
 import plotly.graph_objects as go
+from plotly.colors import sample_colorscale
 
 # ---------------------------------------------------------------- style ----
 TEXT = "#1F2933"
@@ -69,10 +71,14 @@ def dot_sizes(degree, max_degree):
     return MIN_DOT + (MAX_DOT - MIN_DOT) * (degree / max_degree) ** 0.5
 
 
-def base_map(region="World", height=680):
-    """Empty map with the project style, showing one region."""
+def base_map(region="World", height=680, view=None):
+    """Empty map with the project style.
+
+    Shows one of the REGIONS, or `view` = dict(lat=[min, max], lon=[min, max])
+    if given (used to zoom on the closed countries).
+    """
     fig = go.Figure()
-    view = REGIONS[region]
+    view = view or REGIONS[region]
     fig.update_geos(projection_type="natural earth", resolution=MAP_RESOLUTION,
                     showframe=False, showland=True, landcolor=LAND,
                     showocean=True, oceancolor=OCEAN,
@@ -88,13 +94,22 @@ def base_map(region="World", height=680):
     return fig
 
 
-def add_route(fig, route):
+def add_route(fig, route, faded=False):
     """Draw a route on a map: thick orange line, dots and labels at stops.
 
     route: DataFrame (lat, lon, label) of the airports on the route, in order.
     The first stop (the origin) gets no label: it has its own.
-    Reusable: section 3 draws routes the same way.
+    faded=True: thin grey dashed line without labels (the route "before").
+    Reusable: sections 1 and 3 draw routes the same way.
     """
+    if faded:
+        fig.add_trace(go.Scattergeo(
+            lon=route["lon"], lat=route["lat"], mode="lines+markers",
+            line=dict(width=2, color=TEXT_SECONDARY, dash="dash"),
+            marker=dict(size=6, color=TEXT_SECONDARY),
+            hoverinfo="skip", showlegend=False,
+        ))
+        return
     fig.add_trace(go.Scattergeo(
         lon=route["lon"], lat=route["lat"], mode="lines+markers",
         line=dict(width=3, color=FOCAL),
@@ -276,56 +291,199 @@ def flights_bar(counts, total, within):
 
 
 # ---------------------------------------------- section 3: close a sky ----
-# Status of each airport after the closures, seen from the origin.
-# Order = drawing order (bottom to top) and legend order.
-CLOSURE_STYLE = {
-    "Unchanged": dict(color=FAR, size=4, symbol="circle"),
-    "Longer trip": dict(color=FOCAL, size=7, symbol="circle"),
-    "Cut off": dict(color=CLOSED, size=7, symbol="circle-open"),
-    "Closed": dict(color=CLOSED, size=6, symbol="x-thin-open"),
-}
+CLOSED_COUNTRY = "#495057"
+UNAFFECTED = "#DDE1E5"
+LOSS_SCALE = [[0, "#F1F3F5"], [1, FOCAL]]   # sequential: no loss -> total loss
+
+# Static map: no zoom, no dragging, no toolbar (the map zooms by itself).
+STATIC_MAP_CONFIG = {**PLOTLY_CONFIG, "scrollZoom": False, "doubleClick": False}
+
+MAP_HEIGHT = 420      # px
+MAP_ASPECT = 1.75     # width / height: the map takes ~60% of a ~1,230 px page
 
 
-def closure_map(airports, origin, label, origin_name, route=None):
-    """Map: what closing airports changes for trips from the origin.
+def natural_earth_width(lat):
+    """Horizontal scale of the Natural Earth projection at a latitude (deg).
 
-    airports: DataFrame with lat, lon, hover and a column "status"
-              (a key of CLOSURE_STYLE); origin excluded.
-    origin:   row (Series) of the origin airport.
-    label:    text written on the map, e.g. "Rome (FCO)".
-    origin_name: e.g. "Rome", used in the legend.
-    route:    optional DataFrame for add_route (the new route after closures).
+    Near the poles the projection squeezes the map horizontally; this
+    polynomial is the projection's own formula for that factor.
     """
-    fig = base_map("World")
-    legend_names = {
-        "Unchanged": "Unchanged",
-        "Longer trip": f"Longer trip from {origin_name}",
-        "Cut off": f"Cut off from {origin_name}",
-        "Closed": "Closed",
-    }
-    for rank, (status, style) in enumerate(CLOSURE_STYLE.items()):
-        part = airports[airports["status"] == status]
-        if len(part) == 0:
-            continue
-        fig.add_trace(go.Scattergeo(
-            lon=part["lon"], lat=part["lat"], mode="markers",
-            name=f"{legend_names[status]} ({len(part):,})", legendrank=rank,
-            marker=dict(size=style["size"], color=style["color"],
-                        symbol=style["symbol"], opacity=0.85,
-                        line=dict(width=1.2, color=style["color"])
-                        if "open" in style["symbol"] else
-                        dict(width=0.3, color="white")),
-            text=part["hover"], hovertemplate="%{text}<extra></extra>",
+    phi = np.radians(lat)
+    return 0.8707 - 0.131979 * phi**2 - 0.013791 * phi**4 \
+        + 0.003971 * phi**10 - 0.001529 * phi**12
+
+
+def fit_view(groups, pad=8, min_lat_span=30, aspect=MAP_ASPECT):
+    """Map area that shows every group of points (DataFrames with lat, lon).
+
+    Example groups: airports of the closed countries and of the
+    hardest-hit countries. For each group the 2nd-98th percentiles ignore
+    far-away outliers (e.g. Alaska's islands); the boxes are then joined
+    and get a margin. Finally the longitude range is widened so that the
+    area has the same width : height proportion as the map (no white bands).
+    """
+    groups = [g for g in groups if len(g)]
+    lat_lo = min(g["lat"].quantile(0.02) for g in groups) - pad
+    lat_hi = max(g["lat"].quantile(0.98) for g in groups) + pad
+    lon_lo = min(g["lon"].quantile(0.02) for g in groups) - pad
+    lon_hi = max(g["lon"].quantile(0.98) for g in groups) + pad
+
+    # Minimum height, so a small country is not shown at extreme zoom.
+    if lat_hi - lat_lo < min_lat_span:
+        mid = (lat_lo + lat_hi) / 2
+        lat_lo, lat_hi = mid - min_lat_span / 2, mid + min_lat_span / 2
+    lat_lo, lat_hi = max(lat_lo, -60), min(lat_hi, 85)
+
+    # Widen (never shrink) the longitudes to reach the map's proportion.
+    # The projected area is widest at the latitude closest to the equator,
+    # so that latitude sets the width; heights grow ~3% faster than degrees.
+    lat_widest = 0 if lat_lo < 0 < lat_hi else min(abs(lat_lo), abs(lat_hi))
+    scale = natural_earth_width(lat_widest) / 1.03
+    needed = aspect * (lat_hi - lat_lo) / scale
+    lon_mid = (lon_lo + lon_hi) / 2
+    half = min(max(lon_hi - lon_lo, needed), 360) / 2
+    lon_lo, lon_hi = lon_mid - half, lon_mid + half
+    # Keep the area inside -180..180 by shifting it, not cutting it.
+    if lon_lo < -180:
+        lon_lo, lon_hi = -180, -180 + 2 * half
+    if lon_hi > 180:
+        lon_lo, lon_hi = 180 - 2 * half, 180
+    return dict(lat=[lat_lo, lat_hi], lon=[lon_lo, lon_hi])
+
+
+def loss_map(losses, closed, view=None):
+    """Choropleth: share of passengers each country loses; closed countries dark.
+
+    losses: DataFrame (country_iso3, country_name, share_lost 0-1) of open countries.
+    closed: DataFrame (country_iso3, country_name) of closed countries.
+    view:   area to show (see fit_view); None = whole world.
+    """
+    fig = base_map(height=MAP_HEIGHT, view=view)
+    fig.add_trace(go.Choropleth(
+        locations=losses["country_iso3"], z=losses["share_lost"] * 100,
+        zmin=0, zmax=100,   # always 0-100%: colours mean the same in every scenario
+        colorscale=LOSS_SCALE, marker_line=dict(color="white", width=0.5),
+        customdata=losses["country_name"],
+        hovertemplate="%{customdata}: %{z:.0f}% of passengers lost<extra></extra>",
+        # Small legend inside the map, bottom left, on a white box.
+        colorbar=dict(orientation="h", x=0.02, xanchor="left", y=0.03,
+                      yanchor="bottom", len=0.28, thickness=7,
+                      title=dict(text="Passengers lost", side="top",
+                                 font=dict(size=10)),
+                      tickvals=[0, 50, 100], ticktext=["0%", "50%", "100%"],
+                      tickfont=dict(size=9), outlinewidth=0,
+                      bgcolor="rgba(255,255,255,0.85)", xpad=6, ypad=4),
+    ))
+    if len(closed):
+        fig.add_trace(go.Choropleth(
+            locations=closed["country_iso3"], z=[1] * len(closed),
+            colorscale=[[0, CLOSED_COUNTRY], [1, CLOSED_COUNTRY]], showscale=False,
+            marker_line=dict(color="white", width=0.5),
+            customdata=closed["country_name"],
+            hovertemplate="%{customdata}: closed<extra></extra>",
         ))
-    if route is not None:
-        add_route(fig, route)
-        if crosses_date_line(route):
-            center_on_pacific(fig, route)
-    add_origin(fig, origin, label, size=13)
+    fig.update_layout(dragmode=False, margin=dict(l=0, r=0, t=0, b=0))
     return fig
 
 
+ROW_PX = 46      # height of one row in stat_rows
+BAR_PX = 36      # thickness of its bar
+
+
+def stat_rows(rows):
+    """Compact rows: big number on the left, label, 0-100% bar on the right.
+
+    rows: list of (number_text, label, share 0-1, colour), e.g.
+          ("16%", "of the world's air passengers are on cancelled flights",
+           0.157, "#495057").
+    Drawn with shapes and text in "paper" coordinates (0-1 of the figure),
+    so every row has exactly the same height.
+    """
+    n = len(rows)
+    fig = go.Figure()
+    bar_from, bar_to = 0.5, 1.0                    # bar: right half of the width
+    half = BAR_PX / (2 * ROW_PX * n)                # half bar thickness, in paper units
+    for i, (number, label, share, color) in enumerate(rows):
+        y = 1 - (i + 0.5) / n                       # centre of row i
+        fig.add_annotation(x=0, y=y, xref="paper", yref="paper", text=f"<b>{number}</b>",
+                           xanchor="left", yanchor="middle", showarrow=False,
+                           font=dict(size=24, color=color if color == FOCAL else TEXT))
+        fig.add_annotation(x=0.1, y=y, xref="paper", yref="paper", text=label,
+                           xanchor="left", yanchor="middle", showarrow=False,
+                           font=dict(size=13, color=TEXT_SECONDARY))
+        # Grey background = 100%, coloured part = the share.
+        fig.add_shape(type="rect", xref="paper", yref="paper", line_width=0,
+                      x0=bar_from, x1=bar_to, y0=y - half, y1=y + half,
+                      fillcolor=UNAFFECTED)
+        fig.add_shape(type="rect", xref="paper", yref="paper", line_width=0,
+                      # at least 0.3% wide, so that "1 airport" is still visible
+                      x0=bar_from,
+                      x1=bar_from + (bar_to - bar_from) * (max(share, 0.003) if share else 0),
+                      y0=y - half, y1=y + half, fillcolor=color)
+    fig.update_layout(
+        height=ROW_PX * n, margin=dict(l=0, r=0, t=0, b=0),
+        xaxis=dict(visible=False), yaxis=dict(visible=False),
+        plot_bgcolor="white", paper_bgcolor="white", dragmode=False,
+    )
+    return fig
+
+
+def loss_colors(shares):
+    """Colour of each share (0-1) on the map's scale, so bars match the map."""
+    return sample_colorscale(LOSS_SCALE, list(shares))
+
+
+def losses_bar(losses, n=8):
+    """Top-n countries by share of passengers lost, coloured like the map."""
+    top = losses.nlargest(n, "share_lost").iloc[::-1]   # biggest at the top
+    fig = go.Figure(go.Bar(
+        x=top["share_lost"] * 100, y=top["country_name"], orientation="h",
+        marker=dict(color=loss_colors(top["share_lost"]),
+                    line=dict(color=TEXT_SECONDARY, width=0.5)),
+        text=[f"{s * 100:.0f}% · {millions_short(p)}"
+              for s, p in zip(top["share_lost"], top["passengers_lost"])],
+        textposition="outside", cliponaxis=False, hoverinfo="skip",
+    ))
+    fig.update_layout(
+        template="simple_white", height=380,
+        margin=dict(l=10, r=70, t=10, b=10),
+        xaxis=dict(range=[0, 100], dtick=25, ticksuffix="%", gridcolor=GRID,
+                   showgrid=True,
+                   title=dict(text="Share of departing passengers whose flight "
+                                   "went to a closed country", font=dict(size=12))),
+        yaxis=dict(showline=False, ticks=""),
+        font=dict(color=TEXT), dragmode=False,
+    )
+    return fig
+
+
+def millions_short(x):
+    """4_100_000 -> "4.1 m"; 35_000 -> "35 k"."""
+    return f"{x / 1e6:.1f} m" if x >= 1e5 else f"{x / 1e3:.0f} k"
+
+
 # -------------------------------------------- section 4: the experiment ----
+CUT_OFF = "#ADB5BD"   # open airports that are no longer in the main network
+
+
+def network_state_map(airports):
+    """Small static world map: which open airports are still connected.
+
+    airports: DataFrame (lat, lon, in_main 0/1) of the OPEN airports at one
+              step of the experiment (closed airports are not shown).
+    """
+    fig = base_map(height=300)
+    for in_main, color in [(0, CUT_OFF), (1, ACCENT)]:     # connected on top
+        part = airports[airports["in_main"] == in_main]
+        fig.add_trace(go.Scattergeo(
+            lon=part["lon"], lat=part["lat"], mode="markers",
+            marker=dict(size=3, color=color, opacity=0.8),
+            hoverinfo="skip", showlegend=False,
+        ))
+    fig.update_layout(dragmode=False, margin=dict(l=0, r=0, t=0, b=0))
+    return fig
+
+
 def experiment_chart(curves, pct, collapse_pct):
     """Line chart: % of airports closed -> % still in the main network."""
     x = curves["pct_closed"]

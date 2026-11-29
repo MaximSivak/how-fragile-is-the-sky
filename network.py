@@ -111,28 +111,35 @@ def close_airports(G, closed):
     return H
 
 
-def connected_pairs(G):
-    """Number of airport pairs that can reach each other (any number of flights).
-
-    Inside a connected part of n airports every pair is connected:
-    n * (n - 1) / 2 pairs. We add this up over all parts.
-    """
-    return sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(G))
-
-
-def pairs_cut_off(G, H, closed):
-    """Pairs of OPEN airports that were connected before and are not after.
-
-    Pairs with a closed airport are not counted: they are obviously lost.
-    """
-    before_open = 0
-    for component in nx.connected_components(G):
-        n_open = len(component - set(closed))
-        before_open += n_open * (n_open - 1) // 2
-    return before_open - connected_pairs(H)
-
-
 def passengers_cancelled(routes, closed):
     """Passengers (2019) on all flights to or from a closed airport."""
     hit = routes["origin"].isin(closed) | routes["destination"].isin(closed)
     return routes.loc[hit, "passengers"].sum()
+
+
+def country_losses(routes, airports, closed_countries):
+    """For every OPEN country: share of its passengers that are lost.
+
+    Share lost = passengers departing from the country to a closed country
+                 / all passengers departing from the country.
+    (Every route is in the data in both directions, so departures are enough.)
+    Returns a DataFrame: country, country_name, country_iso3, share_lost (0-1),
+    passengers_lost, passengers_total (departing passengers per year).
+    """
+    country_of = dict(zip(airports["iata"], airports["country"]))
+    flights = routes.assign(
+        from_country=routes["origin"].map(country_of),
+        to_country=routes["destination"].map(country_of),
+    )
+    flights["lost"] = flights["to_country"].isin(closed_countries)
+    flights = flights[~flights["from_country"].isin(closed_countries)]
+
+    totals = flights.groupby("from_country")["passengers"].sum()
+    lost = flights[flights["lost"]].groupby("from_country")["passengers"].sum()
+    table = pd.DataFrame({"passengers_total": totals,
+                          "passengers_lost": lost.reindex(totals.index).fillna(0)})
+    table["share_lost"] = table["passengers_lost"] / table["passengers_total"]
+
+    names = airports.drop_duplicates("country").set_index("country")[
+        ["country_name", "country_iso3"]]
+    return names.join(table, how="inner").reset_index()
