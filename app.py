@@ -5,6 +5,8 @@ Needs the files created by prepare_data.py and precompute_robustness.py.
 
 Structure: network.py computes, charts.py draws, this file builds the page.
 """
+import math
+
 import pandas as pd
 import streamlit as st
 
@@ -145,6 +147,13 @@ def collapse_point(curves):
     """% of airports closed at which the hubs-first line drops the most."""
     drop = -curves["hubs"].diff()
     return curves.loc[drop.idxmax(), "pct_closed"]
+
+
+def whole_steps_around(pct):
+    """The two whole % (slider steps) around a drop ending at pct:
+    14.0 -> (13, 14); 13.5 -> (13, 14)."""
+    after = math.ceil(pct)
+    return after - 1, after
 
 
 def placeholder(what):
@@ -491,11 +500,18 @@ def close_panel(routes, airports, origin, name):
     if origin in closed:
         rows.append(("–", f"{name} itself is closed", 1, charts.CLOSED_COUNTRY))
     else:
-        direct = set(G[origin])                      # direct destinations
-        n_closed = len(direct & set(closed))
-        rows.append((f"{n_closed}/{len(direct)}",
-                     f"direct destinations from {name} closed",
-                     n_closed / len(direct), charts.CLOSED_COUNTRY))
+        # Open airports still reachable from the origin, but with more flights
+        # than before (airports cut off completely are in the row above).
+        before = flights_from(G, origin)
+        after = flights_from(get_closed_graph(closed), origin)
+        reachable = [code for code in after if code != origin]
+        longer = [code for code in reachable if after[code] > before[code]]
+        if longer:
+            label = f"open airports now need an extra flight from {name}"
+        else:
+            label = f"no open airport needs an extra flight from {name}"
+        rows.append((f"{len(longer):,}", label,
+                     len(longer) / len(reachable), charts.CLOSED_COUNTRY))
     st.plotly_chart(charts.stat_rows(rows), width="stretch",
                     config=charts.STATIC_MAP_CONFIG)
 
@@ -533,7 +549,11 @@ def section_experiment(curves):
 
     collapse_pct = collapse_point(curves)
     at_collapse = curves[curves["pct_closed"] == collapse_pct].iloc[0]
-    before = curves[curves["pct_closed"] < collapse_pct].iloc[-1]
+    # The slider moves in whole %: describe the drop with the two whole
+    # steps around it (e.g. 13% -> 14%), so the text matches the tiles.
+    step_before, step_after = whole_steps_around(collapse_pct)
+    hubs_before = curves.loc[curves["pct_closed"] == step_before, "hubs"].iloc[0]
+    hubs_after = curves.loc[curves["pct_closed"] == step_after, "hubs"].iloc[0]
 
     # Number of airports closed at the collapse (the experiment runs on the
     # main network, so its size is 100%).
@@ -547,9 +567,9 @@ def section_experiment(curves):
         "network slowly: after closing "
         f"{collapse_pct:.0f}% of airports at random, {at_collapse['random_mean']:.0f}% "
         "are still connected. Closing bridges hurts first, closing hubs causes "
-        f"the collapse: at about {collapse_pct:.0f}% closed, the main network "
-        f"shrinks from {before['hubs']:.0f}% to {at_collapse['hubs']:.0f}% of "
-        "airports in a single step."
+        f"the collapse. Between {step_before}% and {step_after}% of airports "
+        f"closed, the main network collapses from {hubs_before:.0f}% to "
+        f"{hubs_after:.0f}% of airports."
     )
 
     pct = st.slider("Close this share of airports (%)", 0, 20,

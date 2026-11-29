@@ -517,12 +517,18 @@ def experiment_chart(curves, pct, collapse_pct):
     # middle of the vertical drop of the hubs line.
     before = curves.loc[curves["pct_closed"] < collapse_pct, "hubs"].iloc[-1]
     after = curves.loc[curves["pct_closed"] == collapse_pct, "hubs"].iloc[0]
+    # The text uses the slider's whole steps around the drop (e.g. 13% and
+    # 14%), so it shows the same numbers as the tiles next to the chart.
+    step_after = int(np.ceil(collapse_pct))
+    step_before = step_after - 1
+    value = curves.set_index("pct_closed")["hubs"]
     fig.add_annotation(
         x=collapse_pct - 0.25, y=(before + after) / 2,
         ax=collapse_pct - 1.2, ay=20, axref="x", ayref="y",
-        text=f"Hubs first: collapse at ~{collapse_pct:.0f}% closed",
+        text=(f"Hubs first: {value[step_before]:.0f}% → {value[step_after]:.0f}%"
+              f"<br>between {step_before}% and {step_after}% closed"),
         arrowcolor=FOCAL, arrowwidth=1.5, font=dict(color=FOCAL),
-        xanchor="right",
+        xanchor="right", align="right",
     )
 
     # Vertical line at the slider value.
