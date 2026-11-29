@@ -27,7 +27,7 @@ def build_graph(routes, airports):
     G = nx.Graph()
 
     for row in airports.itertuples():
-        G.add_node(row.iata, lat=row.lat, lon=row.lon,
+        G.add_node(row.iata, lat=row.lat, lon=row.lon, city=row.city,
                    country=row.country, continent=row.continent)
 
     for row in routes.itertuples():
@@ -45,3 +45,49 @@ def largest_component(G):
     """Return the biggest connected part of the network as a new graph."""
     biggest = max(nx.connected_components(G), key=len)
     return G.subgraph(biggest).copy()
+
+
+def flights_from(G, origin):
+    """Number of flights needed from origin to every reachable airport.
+
+    Returns a dict {airport: n_flights}; origin itself has 0.
+    Airports that cannot be reached are not in the dict.
+    """
+    return nx.single_source_shortest_path_length(G, origin)
+
+
+def route_cost(a, b, edge):
+    """Cost of one flight for shortest_route.
+
+    Every flight costs 1, plus a tiny extra (at most 0.001) that is smaller
+    for busy routes. Ten flights add at most 0.01, so the number of flights
+    always decides first; among routes with the same number of flights the
+    busiest one wins (the route people actually fly).
+    """
+    return 1 + 1 / (edge["seats"] + 1)
+
+
+def shortest_route(G, origin, destination):
+    """Route with the fewest flights, e.g. ["FCO", "DXB", "SYD"].
+
+    Returns None if the destination cannot be reached.
+    Used in section 1 (Find your route) and section 3 (closed skies).
+    """
+    try:
+        return nx.shortest_path(G, origin, destination, weight=route_cost)
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
+        return None
+
+
+def average_flights(G, n_sources=300, seed=42):
+    """Average number of flights between two airports of the main network.
+
+    Exact computation over all pairs is slow, so we take a random sample
+    of starting airports and compute shortest paths from each of them.
+    """
+    L = largest_component(G)
+    sources = pd.Series(list(L)).sample(n_sources, random_state=seed)
+    lengths = []
+    for s in sources:
+        lengths += [d for d in flights_from(L, s).values() if d > 0]
+    return sum(lengths) / len(lengths)

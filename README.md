@@ -11,7 +11,8 @@ An explorable explanation of the resilience of the global air network
    conda activate dataviz
    ```
 2. Download the AeroSCOPE dataset (see below), put the CSV in the project folder
-   and run `python prepare_data.py`.
+   and run `python prepare_data.py`, then `python precompute_robustness.py`
+   (about 15 seconds: it simulates airport closures for the app).
 3. Start the app:
    ```
    streamlit run app.py
@@ -22,6 +23,8 @@ An explorable explanation of the resilience of the global air network
 - **AeroSCOPE global aviation traffic dataset (2019)**:
   https://zenodo.org/records/10125899
 - Paper: https://doi.org/10.59490/joas.2024.7365
+- Airport and city names: OurAirports, https://ourairports.com/data/ (public domain,
+  downloaded automatically by `prepare_data.py`)
 
 The raw CSV (~67 MB) is not stored in this repository.
 

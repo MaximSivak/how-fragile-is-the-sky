@@ -2,16 +2,29 @@
 
 Input:  AeroSCOPE_global_aviation_traffic_dataset_26_09.csv (raw, ~67 MB)
 Output: data/routes.csv   - one row per directed airport pair (A -> B)
-        data/airports.csv - one row per airport (code, coordinates, country)
+        data/airports.csv - one row per airport (code, city, coordinates, country)
 
 Run once:  python prepare_data.py
 """
 from pathlib import Path
+from urllib.request import urlretrieve
 
 import pandas as pd
 
 RAW_FILE = "AeroSCOPE_global_aviation_traffic_dataset_26_09.csv"
 OUT_DIR = Path("data")
+
+# City and airport names (open data, downloaded automatically if missing).
+NAMES_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
+NAMES_FILE = "data/external/ourairports_airports.csv"
+COUNTRIES_URL = "https://davidmegginson.github.io/ourairports-data/countries.csv"
+COUNTRIES_FILE = "data/external/ourairports_countries.csv"
+
+# Two codes for one airport: Ulaanbaatar's domestic flights are recorded
+# as UBN (code of the airport that opened in 2021) and its international
+# flights as ULN. Without the fix, Mongolia's domestic network looks
+# disconnected from the rest of the world.
+CODE_FIXES = {"UBN": "ULN"}
 
 # Routes with fewer seats per year are treated as noise (tiny charter or
 # seaplane flights). This removes ~40% of routes but only ~0.15% of seats.
@@ -33,13 +46,34 @@ def load_raw(path):
                        keep_default_na=False, na_values=[""])
 
 
+def fix_codes(df):
+    """Merge airport codes that are the same airport (see CODE_FIXES).
+
+    The old code is replaced by the new one, and its coordinates by the
+    coordinates of the new code, so the merged airport has one position.
+    """
+    df = df.copy()
+    for old, new in CODE_FIXES.items():
+        for side in ["departure", "arrival"]:
+            code = f"iata_{side}"
+            reference = df[df[code] == new].iloc[0]
+            rows = df[code] == old
+            df.loc[rows, code] = new
+            for col in [f"{side}_lat", f"{side}_lon"]:
+                df.loc[rows, col] = reference[col]
+    return df
+
+
 def clean(df):
     # 1. Drop rows without coordinates or country (small unknown airfields).
     df = df.dropna(subset=["departure_country", "arrival_country"])
-    # 2. Drop loops (departure == arrival, e.g. sightseeing flights)
+    # 2. Merge codes of the same airport. Done before step 3, because a
+    #    flight between the two old codes becomes a loop.
+    df = fix_codes(df)
+    # 3. Drop loops (departure == arrival, e.g. sightseeing flights)
     #    and rows with zero distance.
     df = df[(df["iata_departure"] != df["iata_arrival"]) & (df["distance_km"] > 0)]
-    # 3. Estimate passengers: revenue passenger-km / km = passengers.
+    # 4. Estimate passengers: revenue passenger-km / km = passengers.
     df = df.assign(passengers=df["rpk"] / df["distance_km"])
     return df
 
@@ -74,11 +108,45 @@ def build_airports(df, routes):
     return airports[airports["iata"].isin(used)].sort_values("iata")
 
 
+def download_if_missing(url, file):
+    path = Path(file)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        urlretrieve(url, path)
+    return path
+
+
+def add_names(airports):
+    """Add airport, city and country names from OurAirports.
+
+    AeroSCOPE has only codes (FCO, IT); readers need names (Rome, Italy).
+    """
+    path = download_if_missing(NAMES_URL, NAMES_FILE)
+    names = pd.read_csv(path, usecols=["iata_code", "name", "municipality"],
+                        keep_default_na=False, na_values=[""])
+    names = names.dropna(subset=["iata_code"]).rename(
+        columns={"iata_code": "iata", "municipality": "city"})
+    airports = airports.merge(names, on="iata", how="left")
+    # ~80 small airports are not in OurAirports: show the code instead.
+    airports["city"] = airports["city"].fillna(airports["iata"])
+    airports["name"] = airports["name"].fillna(airports["iata"])
+
+    # keep_default_na=False: "NA" is Namibia here, not a missing value.
+    path = download_if_missing(COUNTRIES_URL, COUNTRIES_FILE)
+    countries = pd.read_csv(path, usecols=["code", "name"],
+                            keep_default_na=False, na_values=[""])
+    countries = countries.rename(columns={"code": "country",
+                                          "name": "country_name"})
+    airports = airports.merge(countries, on="country", how="left")
+    airports["country_name"] = airports["country_name"].fillna(airports["country"])
+    return airports
+
+
 def main():
     raw = load_raw(RAW_FILE)
     df = clean(raw)
     routes = build_routes(df)
-    airports = build_airports(df, routes)
+    airports = add_names(build_airports(df, routes))
 
     OUT_DIR.mkdir(exist_ok=True)
     routes.to_csv(OUT_DIR / "routes.csv", index=False)
