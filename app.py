@@ -175,16 +175,52 @@ def placeholder(what):
 
 
 # ------------------------------------------------------------- sections ----
+# Decorative plane in the top right corner of the hero (SVG in static/,
+# served at app/static/). It is placed with absolute positioning relative to
+# the page container, so its trail can run into the right page margin.
+# - the page container gets position: relative (reference for top/right);
+# - the main area gets overflow-x: hidden (no horizontal scrollbar);
+# - the hero text is limited to 65% of the width (55% on windows narrower
+#   than 1300 px), so it never runs under the plane;
+# - below 1100 px the plane is hidden and the text uses the full width.
+# Values chosen by measuring in the browser: the plane sits ~30 px above the
+# title, the trail ends a few px before the screen edge, and there are
+# ~45 px between the trail and the metrics.
+PLANE_TOP_PX = 0
+PLANE_RIGHT_PX = -78
+HERO_PLANE = f"""
+<style>
+  [data-testid="stMainBlockContainer"] {{ position: relative; }}
+  [data-testid="stMain"] {{ overflow-x: hidden; }}
+  .st-key-hero_text {{ max-width: 65%; }}
+  .hero-plane {{ position: absolute; top: {PLANE_TOP_PX}px; right: {PLANE_RIGHT_PX}px;
+                 width: 520px; pointer-events: none; z-index: 0; }}
+  .hero-plane img {{ width: 520px; height: auto; display: block; }}
+  @media (max-width: 1300px) {{ .st-key-hero_text {{ max-width: 55%; }} }}
+  @media (max-width: 1100px) {{
+    .hero-plane {{ display: none; }}
+    .st-key-hero_text {{ max-width: 100%; }}
+  }}
+</style>
+<div class="hero-plane"><img src="app/static/hero_plane.svg" alt=""></div>
+"""
+
+
 def hero(routes, airports):
-    st.title("How fragile is the sky?")
-    st.markdown("*What happens to the world's air network when skies close, "
-                "starting from Rome.*")
-    st.write(
-        "In April 2010, a volcanic ash cloud from Iceland grounded flights "
-        "across most of Europe for days. Skies close more often than we "
-        "think: because of volcanoes, pandemics and wars. This page lets you "
-        "close them yourself and see what breaks."
-    )
+    st.markdown(HERO_PLANE, unsafe_allow_html=True)
+    # key="hero_text": Streamlit adds the CSS class .st-key-hero_text,
+    # used above to limit the width of the text.
+    with st.container(key="hero_text"):
+        st.title("How fragile is the sky?")
+        st.markdown("*What happens to the world's air network when skies close, "
+                    "starting from Rome.*")
+        st.write(
+            "In April 2010, a volcanic ash cloud from Iceland grounded flights "
+            "across most of Europe for days. Skies close more often than we "
+            "think: because of volcanoes, pandemics and wars. This page lets you "
+            "close them yourself and see what breaks."
+        )
+
     # routes.csv has one row per direction (A->B and B->A), so the number of
     # routes (airport pairs) is half the number of rows.
     n_routes = len(routes) // 2

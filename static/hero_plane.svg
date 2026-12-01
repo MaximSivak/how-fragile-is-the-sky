@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 175" width="520" height="175">
+  <defs>
+    <linearGradient id="planeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1C7ED6"/>
+      <stop offset="100%" stop-color="#74C0FC"/>
+    </linearGradient>
+    <linearGradient id="trailGrad" gradientUnits="userSpaceOnUse" x1="150" y1="77" x2="518" y2="167">
+      <stop offset="0%" stop-color="#1C7ED6" stop-opacity="0.85"/>
+      <stop offset="60%" stop-color="#74C0FC" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#74C0FC" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M 151.8 74 Q 300 163 518 166.7 L 518 167.3 Q 300 167 148.2 80 Z" fill="url(#trailGrad)"/>
+  <g transform="translate(106 51) rotate(-60) scale(0.85)">
+    <path fill="url(#planeGrad)" d="M 0 -62 C 5 -62 7 -54 7 -46 L 7 -12 L 58 14 L 58 22 L 7 8 L 7 40 L 22 52 L 22 58 L 2 53 L 0 58 L -2 53 L -22 58 L -22 52 L -7 40 L -7 8 L -58 22 L -58 14 L -7 -12 L -7 -46 C -7 -54 -5 -62 0 -62 Z"/>
+  </g>
+</svg>
