@@ -373,17 +373,15 @@ def section_rome(routes, airports):
 
 
 # Modes of the top-10 chart in section 2: column in hub_metrics.csv,
-# one-line explanation, link to section 4 (or None), value format, axis title.
+# one-line explanation, value format, axis title.
 HUB_MODES = {
     "Destinations": ("degree", "Number of airports with a direct flight.",
-                     "'Hubs first' in section 4 closes airports in this order.",
                      "{:,.0f}", "direct destinations"),
     "Importance": ("pagerank", "PageRank: an airport is important if important "
                    "airports send many passengers to it.",
-                   None, "{:.2%}", "share of total PageRank"),
+                   "{:.2%}", "share of total PageRank"),
     "Bridges": ("betweenness", "Betweenness: how many shortest trips between "
                 "other airports pass through it.",
-                "'Bridges first' in section 4 closes airports in this order.",
                 "{:.1%}", "share of shortest trips passing through"),
 }
 
@@ -418,8 +416,8 @@ def section_hubs():
         mode = st.segmented_control("Rank airports by", list(HUB_MODES),
                                     default="Destinations", key="hub_mode")
         mode = mode or "Destinations"     # None if the reader un-clicks
-        column, explanation, link, value_format, axis_title = HUB_MODES[mode]
-        st.caption(explanation + (f"  \n{link}" if link else ""))
+        column, explanation, value_format, axis_title = HUB_MODES[mode]
+        st.caption(explanation)
 
         top = metrics.nlargest(10, column).copy()
         top["value"] = top[column]
@@ -646,7 +644,8 @@ def section_experiment(curves):
                  f"({n_collapse:,}) are closed.")
     st.write(
         "We closed airports step by step in three ways: at random, biggest "
-        "hubs first, and best \"bridges\" first. Random failures degrade the "
+        "hubs first (the \"Destinations\" ranking from section 2), and best "
+        "bridges first (the \"Bridges\" ranking). Random failures degrade the "
         "network slowly: after closing "
         f"{collapse_pct:.0f}% of airports at random, {at_collapse['random_mean']:.0f}% "
         "are still connected. Closing bridges hurts first, closing hubs causes "
