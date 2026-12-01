@@ -4,14 +4,18 @@ We close airports step by step in three orders and after each step measure
 the share of airports still in the largest connected network:
   - random:  random order (repeated N_RANDOM_RUNS times with different seeds)
   - hubs:    most direct destinations (degree) first
-  - bridges: highest betweenness first
+  - bridges: highest betweenness first (exact betweenness, the same numbers
+             as section 2, read from data/hub_metrics.csv)
+The hubs and bridges orders are FIXED: sorted once on the intact network,
+not recomputed after each closure.
 
 This takes a while, so we do it once and save:
   - data/robustness.csv: the curves (for the line chart);
   - data/robustness_states.csv: for every whole % from 0 to 20, which open
     airports are in the main network and which are cut off, for the random
     run with seed 0 and for hubs-first (for the two small maps).
-Run after prepare_data.py:  python precompute_robustness.py
+Run after prepare_data.py and precompute_hubs.py:
+    python precompute_robustness.py
 """
 import random
 
@@ -25,6 +29,7 @@ MAX_PCT = 20          # close up to 20% of airports
 STEP_PCT = 0.5        # one point every 0.5%
 N_RANDOM_RUNS = 10    # random closures are repeated to show the spread
 MAP_SEED = 0          # the random run shown on the small map
+METRICS_FILE = "data/hub_metrics.csv"   # written by precompute_hubs.py
 OUT_FILE = "data/robustness.csv"
 STATES_FILE = "data/robustness_states.csv"
 
@@ -76,8 +81,10 @@ def main():
     # Attack orders: computed once on the intact network.
     degree = dict(L.degree())
     hubs_order = sorted(L, key=degree.get, reverse=True)
-    # k=500: approximate betweenness from 500 sample airports (exact is slow).
-    betweenness = nx.betweenness_centrality(L, k=500, seed=42)
+    # Exact betweenness from precompute_hubs.py, so that "Bridges first" here
+    # uses the same ranking as the Bridges chart in section 2.
+    metrics = pd.read_csv(METRICS_FILE)
+    betweenness = dict(zip(metrics["iata"], metrics["betweenness"]))
     bridges_order = sorted(L, key=betweenness.get, reverse=True)
 
     # Random order: several runs with different seeds.

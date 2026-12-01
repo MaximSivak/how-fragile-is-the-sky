@@ -383,7 +383,8 @@ HUB_MODES = {
                    None, "{:.2%}", "share of total PageRank"),
     "Bridges": ("betweenness", "Betweenness: how many shortest trips between "
                 "other airports pass through it.",
-                None, "{:.1%}", "share of shortest trips passing through"),
+                "'Bridges first' in section 4 closes airports in this order.",
+                "{:.1%}", "share of shortest trips passing through"),
 }
 
 
@@ -733,7 +734,9 @@ def section_limitations():
             "(degree, PageRank, betweenness) are computed with NetworkX. The random "
             "baseline is an Erdős–Rényi graph with the same number of nodes and edges. "
             "Robustness = size of the largest connected component after removing airports. "
-            "The average number of flights is estimated from 300 random starting airports. "
+            "\"Hubs first\" and \"Bridges first\" close airports in a fixed order "
+            "(degree and exact betweenness on the intact network, sorted once, "
+            "not recomputed after each closure). The average number of flights is estimated from 300 random starting airports. "
             "Routes (\"Find your route\") have the fewest flights; among equally short "
             "routes, the one with the most seats is shown. Ulaanbaatar appears under two "
             "codes in the data (UBN for domestic, ULN for international flights); they "

@@ -14,11 +14,12 @@ An explorable explanation of the resilience of the global air network
    and run, in this order:
    ```
    python prepare_data.py
-   python precompute_robustness.py
    python precompute_hubs.py
+   python precompute_robustness.py
    ```
-   The last two scripts save slow calculations for the app: simulated airport
-   closures (~15 seconds) and hub metrics such as betweenness (~1 minute).
+   The last two scripts save slow calculations for the app: hub metrics such
+   as betweenness (~1 minute) and simulated airport closures (~10 seconds,
+   it uses the betweenness from the previous step).
 3. Start the app:
    ```
    streamlit run app.py
