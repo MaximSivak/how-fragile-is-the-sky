@@ -25,6 +25,7 @@ NAME_FIXES = {
     "FRA": "Frankfurt",
     "FAE": "Faroe Islands",      # data: "Vágar"
     "IPC": "Easter Island",      # data: "Isla De Pascua"
+    "NRT": "Tokyo",              # data: "Narita"
 }
 
 
@@ -86,6 +87,18 @@ def get_robustness_states():
     _, airports = get_data()
     states = pd.read_csv("data/robustness_states.csv")
     return states.merge(airports[["iata", "lat", "lon"]], on="iata")
+
+
+@st.cache_data
+def get_hub_metrics():
+    """Degree, PageRank and betweenness per airport (precompute_hubs.py)."""
+    return pd.read_csv("data/hub_metrics.csv")
+
+
+@st.cache_data
+def get_degree_distribution():
+    """Share of airports per degree, real vs random network (precompute_hubs.py)."""
+    return pd.read_csv("data/degree_distribution.csv")
 
 
 @st.cache_data
@@ -359,12 +372,74 @@ def section_rome(routes, airports):
                         width="stretch", config=charts.PLOTLY_CONFIG)
 
 
+# Modes of the top-10 chart in section 2:
+# column in hub_metrics.csv, one-line explanation, how values are written.
+HUB_MODES = {
+    "Destinations": ("degree", "Number of airports with a direct flight.", "{:,.0f}"),
+    "Importance": ("pagerank", "PageRank: an airport is important if important "
+                   "airports send many passengers to it.", "{:.2%}"),
+    "Bridges": ("betweenness", "Betweenness: how many shortest trips between "
+                "other airports pass through it.", "{:.1%}"),
+}
+
+
 def section_hubs():
     st.header("2 · Hubs make the world small", anchor="hubs")
     st.subheader("Most airports have a handful of routes; a few hundred hubs "
                  "connect them all.")
-    placeholder("degree distribution (real vs random) and top-10 hubs "
-                "by destinations, passengers or bridges.")
+
+    metrics = get_hub_metrics()
+    distribution = get_degree_distribution()
+    top_hub = metrics.loc[metrics["degree"].idxmax()]
+    random_max = distribution.loc[distribution["network"] == "random", "degree"].max()
+    st.write(
+        f"The median airport has direct flights to just "
+        f"{metrics['degree'].median():.0f} destinations; "
+        f"{place_name(top_hub['iata'])} has {top_hub['degree']}. In a random "
+        "network of the same size, the biggest airport would have about "
+        f"{random_max}."
+    )
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Real airports have a heavy tail; a random network has none.**")
+        st.plotly_chart(
+            charts.degree_chart(distribution,
+                                f"{place_name(top_hub['iata'])}: {top_hub['degree']}"),
+            width="stretch", config=charts.STATIC_MAP_CONFIG)
+
+    with right:
+        mode = st.segmented_control("Rank airports by", list(HUB_MODES),
+                                    default="Destinations", key="hub_mode")
+        mode = mode or "Destinations"     # None if the reader un-clicks
+        column, explanation, value_format = HUB_MODES[mode]
+        st.caption(explanation)
+
+        top = metrics.nlargest(10, column).copy()
+        top["value"] = top[column]
+        top["label"] = [f"{place_name(c)} ({c})" for c in top["iata"]]
+        first, second = top["iata"].iloc[0], top["iata"].iloc[1]
+        notes = {}
+        if mode == "Destinations":
+            title = f"{place_name(first)} connects to more airports than any other."
+            focal = first
+        elif mode == "Importance":
+            title = f"{place_name(first)} and {place_name(second)} move the most people."
+            focal = first
+        else:
+            title = ("Anchorage is small but irreplaceable: it is the gateway "
+                     "to Alaska.")
+            focal = "ANC"
+            anc_degree = metrics.loc[metrics["iata"] == "ANC", "degree"].iloc[0]
+            notes = {"ANC": f"only {anc_degree} destinations"}
+        st.markdown(f"**{title}**")
+        st.plotly_chart(charts.hubs_bar(top, focal, value_format, notes),
+                        width="stretch", config=charts.STATIC_MAP_CONFIG)
+
+    st.caption("Degree distribution on log-log axes; random baseline: Erdős–Rényi "
+               "graph with the same number of airports and routes (fixed seed). "
+               "Importance: share of all PageRank. Bridges: share of shortest "
+               "trips in the main network passing through the airport.")
 
 
 # Preset scenarios for section 3 (ISO country codes), in display order.

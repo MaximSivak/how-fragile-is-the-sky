@@ -11,8 +11,14 @@ An explorable explanation of the resilience of the global air network
    conda activate dataviz
    ```
 2. Download the AeroSCOPE dataset (see below), put the CSV in the project folder
-   and run `python prepare_data.py`, then `python precompute_robustness.py`
-   (about 15 seconds: it simulates airport closures for the app).
+   and run, in this order:
+   ```
+   python prepare_data.py
+   python precompute_robustness.py
+   python precompute_hubs.py
+   ```
+   The last two scripts save slow calculations for the app: simulated airport
+   closures (~15 seconds) and hub metrics such as betweenness (~1 minute).
 3. Start the app:
    ```
    streamlit run app.py

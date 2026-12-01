@@ -290,6 +290,94 @@ def flights_bar(counts, total, within):
     return fig
 
 
+# ------------------------------------------------- section 2: the hubs ----
+SECTION2_HEIGHT = 380
+RANDOM_SERIES = "#ADB5BD"
+
+
+def degree_chart(distribution, top_label):
+    """Log-log scatter: share of airports with k direct destinations.
+
+    distribution: DataFrame (network "real"/"random", degree, share).
+    top_label:    text for the real network's rightmost point, e.g.
+                  "Frankfurt: 356".
+    On log axes Plotly places annotations in log10 units, hence np.log10.
+    """
+    fig = go.Figure()
+    series = [("random", RANDOM_SERIES, "Random network (same size)"),
+              ("real", ACCENT, "Real network")]
+    for network, color, name in series:
+        part = distribution[distribution["network"] == network]
+        fig.add_trace(go.Scatter(
+            x=part["degree"], y=part["share"], mode="markers", name=name,
+            marker=dict(size=7, color=color, opacity=0.85,
+                        line=dict(width=0.5, color="white")),
+            hovertemplate=(f"{name}<br>%{{x}} destinations: "
+                           "%{y:.2%} of airports<extra></extra>"),
+        ))
+
+    # Direct labels instead of a legend.
+    real = distribution[distribution["network"] == "real"]
+    random_ = distribution[distribution["network"] == "random"]
+    peak = random_.loc[random_["share"].idxmax()]
+    fig.add_annotation(x=np.log10(peak["degree"]), y=np.log10(peak["share"]),
+                       text="Random network (same size)", showarrow=False,
+                       xanchor="left", yanchor="bottom", xshift=8, yshift=4,
+                       font=dict(color=TEXT_SECONDARY, size=12))
+    fig.add_annotation(x=np.log10(2), y=np.log10(real.loc[real["degree"] == 2, "share"].iloc[0]),
+                       text="Real network", showarrow=False, xanchor="left",
+                       yanchor="bottom", xshift=6, yshift=6,
+                       font=dict(color=ACCENT, size=12))
+
+    # Arrow to the airport with the most destinations.
+    top = real.loc[real["degree"].idxmax()]
+    fig.add_annotation(x=np.log10(top["degree"]), y=np.log10(top["share"]),
+                       ax=-10, ay=-120, text=top_label, arrowcolor=TEXT_SECONDARY,
+                       arrowwidth=1, font=dict(color=TEXT, size=12))
+
+    fig.update_layout(
+        template="simple_white", height=SECTION2_HEIGHT, showlegend=False,
+        margin=dict(l=10, r=20, t=10, b=10), dragmode=False,
+        # Explicit ticks: Plotly's default log ticks ("2, 5, 2, 5") are hard to read.
+        xaxis=dict(type="log", title="Direct destinations per airport (log scale)",
+                   tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500],
+                   gridcolor=GRID, showgrid=True),
+        yaxis=dict(type="log", title="Share of airports (log scale)",
+                   tickvals=[0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3],
+                   ticktext=["0.03%", "0.1%", "0.3%", "1%", "3%", "10%", "30%"],
+                   gridcolor=GRID, showgrid=True),
+        font=dict(color=TEXT),
+    )
+    return fig
+
+
+def hubs_bar(top, focal, value_format, notes=None):
+    """Top airports by one metric; one focal bar, the others grey.
+
+    top:   DataFrame (iata, label, value), already sorted, biggest first.
+    focal: IATA code of the bar the title talks about.
+    value_format: e.g. "{:,.0f}" or "{:.1%}".
+    notes: optional {iata: extra text}, added after the value on the bar.
+    """
+    notes = notes or {}
+    top = top.iloc[::-1]                      # Plotly draws bottom-up
+    texts = [value_format.format(v) + (f" · {notes[c]}" if c in notes else "")
+             for c, v in zip(top["iata"], top["value"])]
+    fig = go.Figure(go.Bar(
+        x=top["value"], y=top["label"], orientation="h",
+        marker_color=[FOCAL if c == focal else CONTEXT for c in top["iata"]],
+        text=texts, textposition="outside", cliponaxis=False, hoverinfo="skip",
+    ))
+    fig.update_layout(
+        template="simple_white", height=SECTION2_HEIGHT,
+        margin=dict(l=10, r=150, t=10, b=10), dragmode=False,
+        xaxis=dict(visible=False, range=[0, top["value"].max() * 1.05]),
+        yaxis=dict(showline=False, ticks=""),
+        font=dict(color=TEXT),
+    )
+    return fig
+
+
 # ---------------------------------------------- section 3: close a sky ----
 CLOSED_COUNTRY = "#495057"
 UNAFFECTED = "#DDE1E5"
