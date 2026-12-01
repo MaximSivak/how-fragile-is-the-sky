@@ -271,7 +271,9 @@ def flights_bar(counts, total, within):
         running += counts[g]          # cumulative: within 2 = 1 + 2 flights
         labels.append("Within 1 flight" if g == "1" else f"Within {g} flights")
         values.append(running)
-    colors = [ACCENT if g == within else CONTEXT for g in FLIGHT_GROUPS]
+    # Active bar in the same colour as the dots of that group on the map.
+    # Inactive bars are very light, so that even the lightest blue ("4+") stands out.
+    colors = [FLIGHT_COLORS[g] if g == within else "#E9ECEF" for g in FLIGHT_GROUPS]
 
     # Plotly draws horizontal bars bottom-up: reverse to put "1" on top.
     fig = go.Figure(go.Bar(
@@ -351,28 +353,42 @@ def degree_chart(distribution, top_label):
     return fig
 
 
-def hubs_bar(top, focal, value_format, notes=None):
+HUBS_LABEL_PX = 130    # fixed room for the airport names on the left
+HUBS_LABEL_CHARS = 21  # longer labels are shortened to fit in it
+
+
+def short_label(text, limit=HUBS_LABEL_CHARS):
+    """Shorten a bar label that would not fit in the fixed left margin."""
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def hubs_bar(top, focal, value_format, axis_title, notes=None):
     """Top airports by one metric; one focal bar, the others grey.
 
     top:   DataFrame (iata, label, value), already sorted, biggest first.
     focal: IATA code of the bar the title talks about.
     value_format: e.g. "{:,.0f}" or "{:.1%}".
+    axis_title: what the values mean, e.g. "share of total PageRank".
     notes: optional {iata: extra text}, added after the value on the bar.
+    The left margin is fixed (no automargin), so the chart does not jump
+    when the reader switches between metrics.
     """
     notes = notes or {}
     top = top.iloc[::-1]                      # Plotly draws bottom-up
     texts = [value_format.format(v) + (f" · {notes[c]}" if c in notes else "")
              for c, v in zip(top["iata"], top["value"])]
     fig = go.Figure(go.Bar(
-        x=top["value"], y=top["label"], orientation="h",
+        x=top["value"], y=[short_label(t) for t in top["label"]], orientation="h",
         marker_color=[FOCAL if c == focal else CONTEXT for c in top["iata"]],
         text=texts, textposition="outside", cliponaxis=False, hoverinfo="skip",
     ))
     fig.update_layout(
         template="simple_white", height=SECTION2_HEIGHT,
-        margin=dict(l=10, r=150, t=10, b=10), dragmode=False,
-        xaxis=dict(visible=False, range=[0, top["value"].max() * 1.05]),
-        yaxis=dict(showline=False, ticks=""),
+        margin=dict(l=HUBS_LABEL_PX, r=150, t=10, b=40), dragmode=False,
+        xaxis=dict(range=[0, top["value"].max() * 1.05], showticklabels=False,
+                   ticks="", showline=False, title=dict(text=axis_title,
+                                                        font=dict(size=12))),
+        yaxis=dict(showline=False, ticks="", automargin=False),
         font=dict(color=TEXT),
     )
     return fig

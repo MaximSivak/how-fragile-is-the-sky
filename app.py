@@ -372,14 +372,18 @@ def section_rome(routes, airports):
                         width="stretch", config=charts.PLOTLY_CONFIG)
 
 
-# Modes of the top-10 chart in section 2:
-# column in hub_metrics.csv, one-line explanation, how values are written.
+# Modes of the top-10 chart in section 2: column in hub_metrics.csv,
+# one-line explanation, link to section 4 (or None), value format, axis title.
 HUB_MODES = {
-    "Destinations": ("degree", "Number of airports with a direct flight.", "{:,.0f}"),
+    "Destinations": ("degree", "Number of airports with a direct flight.",
+                     "'Hubs first' in section 4 closes airports in this order.",
+                     "{:,.0f}", "direct destinations"),
     "Importance": ("pagerank", "PageRank: an airport is important if important "
-                   "airports send many passengers to it.", "{:.2%}"),
+                   "airports send many passengers to it.",
+                   None, "{:.2%}", "share of total PageRank"),
     "Bridges": ("betweenness", "Betweenness: how many shortest trips between "
-                "other airports pass through it.", "{:.1%}"),
+                "other airports pass through it.",
+                None, "{:.1%}", "share of shortest trips passing through"),
 }
 
 
@@ -397,7 +401,8 @@ def section_hubs():
         f"{metrics['degree'].median():.0f} destinations; "
         f"{place_name(top_hub['iata'])} has {top_hub['degree']}. In a random "
         "network of the same size, the biggest airport would have about "
-        f"{random_max}."
+        f"{random_max}. Only {(metrics['degree'] >= 100).sum()} airports have "
+        "100 or more destinations."
     )
 
     left, right = st.columns(2)
@@ -412,19 +417,22 @@ def section_hubs():
         mode = st.segmented_control("Rank airports by", list(HUB_MODES),
                                     default="Destinations", key="hub_mode")
         mode = mode or "Destinations"     # None if the reader un-clicks
-        column, explanation, value_format = HUB_MODES[mode]
-        st.caption(explanation)
+        column, explanation, link, value_format, axis_title = HUB_MODES[mode]
+        st.caption(explanation + (f"  \n{link}" if link else ""))
 
         top = metrics.nlargest(10, column).copy()
         top["value"] = top[column]
-        top["label"] = [f"{place_name(c)} ({c})" for c in top["iata"]]
+        # Shorten long city names, but always keep the code: "Dallas-Fort W… (DFW)".
+        top["label"] = [f"{charts.short_label(place_name(c), 14)} ({c})"
+                        for c in top["iata"]]
         first, second = top["iata"].iloc[0], top["iata"].iloc[1]
         notes = {}
         if mode == "Destinations":
             title = f"{place_name(first)} connects to more airports than any other."
             focal = first
         elif mode == "Importance":
-            title = f"{place_name(first)} and {place_name(second)} move the most people."
+            title = (f"By PageRank, {place_name(first)} and {place_name(second)} "
+                     "are the most central airports.")
             focal = first
         else:
             title = ("Anchorage is small but irreplaceable: it is the gateway "
@@ -433,13 +441,12 @@ def section_hubs():
             anc_degree = metrics.loc[metrics["iata"] == "ANC", "degree"].iloc[0]
             notes = {"ANC": f"only {anc_degree} destinations"}
         st.markdown(f"**{title}**")
-        st.plotly_chart(charts.hubs_bar(top, focal, value_format, notes),
+        st.plotly_chart(charts.hubs_bar(top, focal, value_format, axis_title, notes),
                         width="stretch", config=charts.STATIC_MAP_CONFIG)
 
     st.caption("Degree distribution on log-log axes; random baseline: Erdős–Rényi "
                "graph with the same number of airports and routes (fixed seed). "
-               "Importance: share of all PageRank. Bridges: share of shortest "
-               "trips in the main network passing through the airport.")
+               "Bridges: computed on the main network.")
 
 
 # Preset scenarios for section 3 (ISO country codes), in display order.
