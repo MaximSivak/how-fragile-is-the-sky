@@ -86,7 +86,7 @@ def get_robustness_states():
     for the random run (seed 0) and hubs-first, with their coordinates."""
     _, airports = get_data()
     states = pd.read_csv("data/robustness_states.csv")
-    return states.merge(airports[["iata", "lat", "lon"]], on="iata")
+    return states.merge(airports[["iata", "lat", "lon", "continent"]], on="iata")
 
 
 @st.cache_data
@@ -251,7 +251,7 @@ def airport_label(code):
 
 
 def section_rome(routes, airports):
-    st.header("1 · The world from Rome", anchor="world-small")
+    st.header("1 · The world is small", anchor="world-small")
 
     # The airport selectors are drawn BELOW the map, but the title and map
     # above need their values. Streamlit keeps widget values in
@@ -387,7 +387,7 @@ HUB_MODES = {
 
 
 def section_hubs():
-    st.header("2 · Hubs make the world small", anchor="hubs")
+    st.header("2 · Hubs make it small", anchor="hubs")
     st.subheader("Most airports have a handful of routes; a few hundred hubs "
                  "connect them all.")
 
@@ -522,7 +522,7 @@ def losses_insight(losses, closed_countries, airports, n=8):
 
 
 def section_close(routes, airports):
-    st.header("3 · Close a sky", anchor="close-a-country")
+    st.header("3 · Close a country", anchor="close-a-country")
     st.subheader("Close a country: other hubs take over, but millions lose "
                  "their flights.")
 
@@ -626,7 +626,7 @@ def close_panel(routes, airports, origin, name):
 
 
 def section_experiment(curves):
-    st.header("4 · Accidents vs attacks", anchor="break-the-hubs")
+    st.header("4 · Break the hubs", anchor="break-the-hubs")
 
     collapse_pct = collapse_point(curves)
     at_collapse = curves[curves["pct_closed"] == collapse_pct].iloc[0]
@@ -645,7 +645,9 @@ def section_experiment(curves):
     st.write(
         "We closed airports step by step in three ways: at random, biggest "
         "hubs first (the \"Destinations\" ranking from section 2), and best "
-        "bridges first (the \"Bridges\" ranking). Random failures degrade the "
+        "bridges first (the \"Bridges\" ranking). The main network is the "
+        "largest group of airports that can still reach each other. "
+        "Random failures degrade the "
         "network slowly: after closing "
         f"{collapse_pct:.0f}% of airports at random, {at_collapse['random_mean']:.0f}% "
         "are still connected. Closing bridges hurts first, closing hubs causes "
@@ -679,10 +681,22 @@ def section_experiment(curves):
         connected = int(state["in_main"].sum())
         with col:
             st.markdown(f"**{title}:** {connected:,} airports still connected")
+            # key: at 0% both maps are identical, and Streamlit needs a
+            # unique id for each chart.
             st.plotly_chart(charts.network_state_map(state), width="stretch",
-                            config=charts.STATIC_MAP_CONFIG)
+                            config=charts.STATIC_MAP_CONFIG,
+                            key=f"state_map_{strategy}")
+
+    # Where does the hubs-first main network survive at this step? Mention the
+    # Americas only when it is true for the slider's current value.
+    hubs_main = states[(states["strategy"] == "hubs") & (states["pct"] == pct)
+                       & (states["in_main"] == 1)]
+    americas = hubs_main["continent"].isin(["NA", "SA"]).mean()
+    where = (" After closing the biggest hubs, the main network survives mostly "
+             "in the Americas." if pct > 0 and americas >= 0.75 else "")
     st.caption(f"{n_closed:,} airports closed (not shown). Blue: in the main network. "
-               "Grey: open but cut off from it. Random map: one fixed run (seed 0).")
+               "Grey: open but cut off from it. Random map: one fixed run (seed 0)."
+               + where)
 
     st.info("This is a known property of \"scale-free\" networks: robust to "
             "random failures, fragile to targeted attacks.")
@@ -690,7 +704,8 @@ def section_experiment(curves):
 
 def section_takeaways(curves):
     st.header("5 · What we learned")
-    st.subheader("The sky is robust to accidents and fragile to targeted closures.")
+    st.subheader("The sky is robust to accidents, but fragile when its hubs "
+                 "are targeted.")
     in_ten = round(10 * share_within_three("FCO"))        # computed, not typed
     st.markdown(
         f"1. **Small world:** from Rome, {in_ten} in 10 airports are within "
@@ -702,8 +717,12 @@ def section_takeaways(curves):
         "hubs everywhere at once breaks the network apart. What matters is "
         "*which* airports close, not *where*."
     )
+    # Share of airports with 100+ destinations (174 of 3,797 = 4.6%), rounded
+    # UP for "fewer than": 4.6% -> "fewer than 5%".
+    _, airports = get_data()
+    hub_share = (get_hub_metrics()["degree"] >= 100).sum() / len(airports)
     st.write("Hub concentration is efficient, but it puts global connectivity "
-             "in the hands of a few places.")
+             f"in the hands of fewer than {math.ceil(100 * hub_share)}% of airports.")
 
 
 def section_limitations():

@@ -195,7 +195,9 @@ def origin_map(airports, origin, label, within, hubs, region="World", route=None
     airports = airports.sort_values("degree", ascending=False)
     reachable = airports[airports["group"] != "unreachable"]
     is_near = reachable["group"].map(group_rank) <= n
-    fig = base_map(region)
+    # 600 px: with a ~1,200 px wide container the world map fills the height
+    # (680 px left ~60 px of empty space above and below the map).
+    fig = base_map(region, height=600)
 
     def add_dots(part, name, color, rank):
         fig.add_trace(go.Scattergeo(
