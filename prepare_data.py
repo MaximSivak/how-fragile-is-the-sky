@@ -1,8 +1,10 @@
 """Clean the raw AeroSCOPE 2019 dataset and save two small files.
 
 Input:  AeroSCOPE_global_aviation_traffic_dataset_26_09.csv (raw, ~67 MB)
-Output: data/routes.csv   - one row per directed airport pair (A -> B)
-        data/airports.csv - one row per airport (code, city, coordinates, country)
+Output: data/routes.csv   - one row per directed airport pair (A -> B):
+                            seats and passengers per year
+        data/airports.csv - one row per airport (code, names, coordinates,
+                            country, continent)
 
 Run once:  python prepare_data.py
 """
@@ -84,9 +86,7 @@ def build_routes(df):
     # We sum them into one row per directed airport pair.
     routes = (
         df.groupby(["iata_departure", "iata_arrival"], as_index=False)
-        .agg(seats=("seats", "sum"),
-             passengers=("passengers", "sum"),
-             distance_km=("distance_km", "first"))
+        .agg(seats=("seats", "sum"), passengers=("passengers", "sum"))
     )
     routes = routes[routes["seats"] >= MIN_SEATS_PER_YEAR]
     return routes.rename(columns={"iata_departure": "origin",

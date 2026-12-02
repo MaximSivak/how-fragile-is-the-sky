@@ -34,24 +34,29 @@ OUT_FILE = "data/robustness.csv"
 STATES_FILE = "data/robustness_states.csv"
 
 
-def survival_curve(graph, order, pcts):
-    """For each % in pcts: share of airports still in the largest component.
+def closing_steps(graph, order, pcts):
+    """Close airports in `order`, step by step; yield (pct, open network,
+    its largest component) after each % in pcts.
 
-    We remove airports cumulatively from one copy of the graph:
-    first the airports for 0.5%, then the next ones for 1%, and so on.
-    The share is relative to the ORIGINAL number of airports.
+    Closures are cumulative on one copy of the graph: first the airports
+    for 0.5%, then the next ones for 1%, and so on (no need to start again
+    from the intact network at every step).
     """
     total = graph.number_of_nodes()
     H = graph.copy()
     removed = 0
-    shares = []
     for pct in pcts:
         target = int(round(pct / 100 * total))
         H.remove_nodes_from(order[removed:target])
         removed = target
-        biggest = max(nx.connected_components(H), key=len) if len(H) else []
-        shares.append(100 * len(biggest) / total)
-    return shares
+        yield pct, H, max(nx.connected_components(H), key=len)
+
+
+def survival_curve(graph, order, pcts):
+    """For each % in pcts: share of airports still in the largest component,
+    relative to the ORIGINAL number of airports."""
+    total = graph.number_of_nodes()
+    return [100 * len(main) / total for _, _, main in closing_steps(graph, order, pcts)]
 
 
 def network_states(graph, order, pcts, strategy):
@@ -60,15 +65,8 @@ def network_states(graph, order, pcts, strategy):
     Returns a DataFrame (strategy, pct, iata, in_main). Closed airports are
     left out: the map does not show them.
     """
-    total = graph.number_of_nodes()
-    H = graph.copy()
-    removed = 0
     rows = []
-    for pct in pcts:
-        target = int(round(pct / 100 * total))
-        H.remove_nodes_from(order[removed:target])
-        removed = target
-        main = max(nx.connected_components(H), key=len)
+    for pct, H, main in closing_steps(graph, order, pcts):
         rows += [(strategy, pct, code, int(code in main)) for code in H]
     return pd.DataFrame(rows, columns=["strategy", "pct", "iata", "in_main"])
 
@@ -87,13 +85,12 @@ def main():
     betweenness = dict(zip(metrics["iata"], metrics["betweenness"]))
     bridges_order = sorted(L, key=betweenness.get, reverse=True)
 
-    # Random order: several runs with different seeds.
-    random_runs = []
+    # Random order: several runs with different seeds (0, 1, ..., 9).
+    random_orders = []
     for seed in range(N_RANDOM_RUNS):
         random.seed(seed)
-        order = random.sample(list(L), len(L))
-        random_runs.append(survival_curve(L, order, pcts))
-    random_runs = np.array(random_runs)
+        random_orders.append(random.sample(list(L), len(L)))
+    random_runs = np.array([survival_curve(L, order, pcts) for order in random_orders])
 
     result = pd.DataFrame({
         "pct_closed": pcts,
@@ -107,10 +104,8 @@ def main():
     print(result[result["pct_closed"] % 5 == 0].round(1).to_string(index=False))
 
     # States for the two small maps: whole percentages (the slider's steps).
-    random.seed(MAP_SEED)
-    random_order = random.sample(list(L), len(L))   # same as run 0 above
     whole = list(range(0, MAX_PCT + 1))
-    states = pd.concat([network_states(L, random_order, whole, "random"),
+    states = pd.concat([network_states(L, random_orders[MAP_SEED], whole, "random"),
                         network_states(L, hubs_order, whole, "hubs")])
     states.to_csv(STATES_FILE, index=False)
     print(f"Saved {len(states):,} airport states to {STATES_FILE}")

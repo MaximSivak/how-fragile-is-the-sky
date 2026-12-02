@@ -1,7 +1,8 @@
 """How fragile is the sky? - an explorable explanation of the air network.
 
 Run:  streamlit run app.py
-Needs the files created by prepare_data.py and precompute_robustness.py.
+Needs the files created by prepare_data.py, precompute_hubs.py and
+precompute_robustness.py (see README).
 
 Structure: network.py computes, charts.py draws, this file builds the page.
 """
@@ -151,7 +152,7 @@ def get_airport_labels():
     return labels
 
 
-def place_name(iata, airports=None):
+def place_name(iata):
     """Readable name of an airport, e.g. "FCO" -> "Rome"."""
     return get_place_names()[iata]
 
@@ -160,18 +161,6 @@ def collapse_point(curves):
     """% of airports closed at which the hubs-first line drops the most."""
     drop = -curves["hubs"].diff()
     return curves.loc[drop.idxmax(), "pct_closed"]
-
-
-def whole_steps_around(pct):
-    """The two whole % (slider steps) around a drop ending at pct:
-    14.0 -> (13, 14); 13.5 -> (13, 14)."""
-    after = math.ceil(pct)
-    return after - 1, after
-
-
-def placeholder(what):
-    """Grey box for sections that are not built yet."""
-    st.info(f"Coming soon: {what}")
 
 
 # ------------------------------------------------------------- sections ----
@@ -257,7 +246,7 @@ def busiest_per_continent(airports):
 def route_table(route, airports):
     """Airports of a route (list of codes) as a DataFrame for charts.add_route."""
     table = airports.set_index("iata").loc[route, ["lat", "lon"]].reset_index()
-    table["label"] = [f"{code} · {place_name(code, airports)}" for code in route]
+    table["label"] = [f"{code} · {place_name(code)}" for code in route]
     return table
 
 
@@ -266,7 +255,7 @@ def describe_route(route, airports):
     n = len(route) - 1
     if n == 1:
         return "1 flight: direct"
-    stops = [f"{place_name(code, airports)} ({code})" for code in route[1:-1]]
+    stops = [f"{place_name(code)} ({code})" for code in route[1:-1]]
     return f"{n} flights, via " + ", ".join(stops)
 
 
@@ -294,7 +283,7 @@ def section_rome(routes, airports):
     # st.session_state under their key, so we read them here.
     origin = st.session_state.get("origin", "FCO")              # Rome by default
     destination = st.session_state.get("destination")          # None = no route
-    name = place_name(origin, airports)
+    name = place_name(origin)
 
     # --- data: flights needed from origin to every airport ---
     G = get_graph()
@@ -373,7 +362,7 @@ def section_rome(routes, airports):
             width="stretch", config=charts.PLOTLY_CONFIG)
 
         if destination and destination != origin:
-            target = f"{place_name(destination, airports)} ({destination})"
+            target = f"{place_name(destination)} ({destination})"
             if route:
                 st.markdown(f"**{name} → {target}: {describe_route(route, airports)}**")
                 st.caption("Fewest flights in the network, not the fastest or "
@@ -477,7 +466,7 @@ def section_hubs():
         top = metrics.nlargest(10, column).copy()
         top["value"] = top[column]
         # Shorten long city names, but always keep the code: "Dallas-Fort W… (DFW)".
-        top["label"] = [f"{charts.short_label(place_name(c), 14)} ({c})"
+        top["label"] = [f"{charts.short_label(place_name(c))} ({c})"
                         for c in top["iata"]]
         first, second = top["iata"].iloc[0], top["iata"].iloc[1]
         notes = {}
@@ -685,9 +674,9 @@ def section_experiment(curves):
     at_collapse = curves[curves["pct_closed"] == collapse_pct].iloc[0]
     # The slider moves in whole %: describe the drop with the two whole
     # steps around it (e.g. 13% -> 14%), so the text matches the tiles.
-    step_before, step_after = whole_steps_around(collapse_pct)
-    hubs_before = curves.loc[curves["pct_closed"] == step_before, "hubs"].iloc[0]
-    hubs_after = curves.loc[curves["pct_closed"] == step_after, "hubs"].iloc[0]
+    step_before, step_after = charts.whole_steps_around(collapse_pct)
+    hubs = curves.set_index("pct_closed")["hubs"]
+    hubs_before, hubs_after = hubs[step_before], hubs[step_after]
 
     # Number of airports closed at the collapse (the experiment runs on the
     # main network, so its size is 100%).
@@ -754,7 +743,7 @@ def section_experiment(curves):
             "random failures, fragile to targeted attacks.")
 
 
-def section_takeaways(curves):
+def section_takeaways():
     st.header("5 · What we learned")
     st.subheader("The sky is robust to accidents, but fragile when its hubs "
                  "are targeted.")
@@ -842,6 +831,6 @@ section_close(routes, airports)
 st.divider()
 section_experiment(curves)
 st.divider()
-section_takeaways(curves)
+section_takeaways()
 st.divider()
 section_limitations()

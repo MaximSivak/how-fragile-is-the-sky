@@ -3,10 +3,10 @@ channels:
   - conda-forge
 dependencies:
   - python=3.11
+  - numpy
   - pandas
   - networkx
-  - scipy
+  - scipy          # used by networkx for PageRank
   - pycountry
   - plotly
   - streamlit
-  - ipykernel

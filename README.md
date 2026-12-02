@@ -24,6 +24,9 @@ An explorable explanation of the resilience of the global air network
    ```
    streamlit run app.py
    ```
+4. Optional: `python eda.py` prints basic network metrics (components,
+   degrees, average path, diameter, clustering) for the real network and a
+   random network of the same size. The app does not depend on it.
 
 Once the data files exist, the app works **offline**: the map outlines are
 served from `static/topojson/` (see `.streamlit/config.toml`) instead of

@@ -1,6 +1,6 @@
 """Load the cleaned data and build the airport network.
 
-Used by both the EDA script and the Streamlit app.
+Used by the app, the precompute scripts and eda.py.
 """
 import networkx as nx
 import pandas as pd
@@ -10,8 +10,9 @@ DATA_DIR = "data"
 
 def load_data():
     """Return (routes, airports) DataFrames created by prepare_data.py."""
-    # keep_default_na=False again, so "NA" (North America) stays a string.
     routes = pd.read_csv(f"{DATA_DIR}/routes.csv")
+    # keep_default_na=False: otherwise pandas reads the codes "NA" (North
+    # America, Namibia) as missing values. Only empty cells are missing.
     airports = pd.read_csv(f"{DATA_DIR}/airports.csv",
                            keep_default_na=False, na_values=[""])
     return routes, airports
@@ -25,10 +26,7 @@ def build_graph(routes, airports):
     merged into one edge; their seats and passengers are added up.
     """
     G = nx.Graph()
-
-    for row in airports.itertuples():
-        G.add_node(row.iata, lat=row.lat, lon=row.lon, city=row.city,
-                   country=row.country, continent=row.continent)
+    G.add_nodes_from(airports["iata"])
 
     for row in routes.itertuples():
         a, b = row.origin, row.destination
@@ -36,8 +34,7 @@ def build_graph(routes, airports):
             G[a][b]["seats"] += row.seats
             G[a][b]["passengers"] += row.passengers
         else:
-            G.add_edge(a, b, seats=row.seats, passengers=row.passengers,
-                       distance_km=row.distance_km)
+            G.add_edge(a, b, seats=row.seats, passengers=row.passengers)
     return G
 
 
@@ -71,7 +68,6 @@ def shortest_route(G, origin, destination):
     """Route with the fewest flights, e.g. ["FCO", "DXB", "SYD"].
 
     Returns None if the destination cannot be reached.
-    Used in section 1 (Find your route) and section 3 (closed skies).
     """
     try:
         return nx.shortest_path(G, origin, destination, weight=route_cost)
@@ -79,27 +75,18 @@ def shortest_route(G, origin, destination):
         return None
 
 
-def sample_sources(G, n_sources=300, seed=42):
-    """Fixed random sample of starting airports from the main network."""
-    L = largest_component(G)
-    return list(pd.Series(sorted(L)).sample(n_sources, random_state=seed))
-
-
-def average_flights(G, sources=None):
+def average_flights(G, n_sources=300, seed=42):
     """Average number of flights between two airports of the main network.
 
-    Exact computation over all pairs is slow, so we start only from a sample
-    of airports. Pass the same `sources` before and after closing airports:
-    then the difference comes from the closures, not from a new random sample
-    (sources that are closed or cut off are skipped).
+    Exact computation over all pairs is slow, so we start only from a fixed
+    random sample of 300 airports (seed: the same number on every run).
     """
     L = largest_component(G)
-    if sources is None:
-        sources = sample_sources(G)
+    # sorted(): the sample must not depend on the order of the nodes.
+    sources = pd.Series(sorted(L)).sample(n_sources, random_state=seed)
     lengths = []
     for s in sources:
-        if s in L:
-            lengths += [d for d in flights_from(L, s).values() if d > 0]
+        lengths += [d for d in flights_from(L, s).values() if d > 0]
     return sum(lengths) / len(lengths)
 
 

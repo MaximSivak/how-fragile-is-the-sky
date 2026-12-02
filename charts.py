@@ -94,22 +94,12 @@ def base_map(region="World", height=680, view=None):
     return fig
 
 
-def add_route(fig, route, faded=False):
+def add_route(fig, route):
     """Draw a route on a map: thick orange line, dots and labels at stops.
 
     route: DataFrame (lat, lon, label) of the airports on the route, in order.
     The first stop (the origin) gets no label: it has its own.
-    faded=True: thin grey dashed line without labels (the route "before").
-    Reusable: sections 1 and 3 draw routes the same way.
     """
-    if faded:
-        fig.add_trace(go.Scattergeo(
-            lon=route["lon"], lat=route["lat"], mode="lines+markers",
-            line=dict(width=2, color=TEXT_SECONDARY, dash="dash"),
-            marker=dict(size=6, color=TEXT_SECONDARY),
-            hoverinfo="skip", showlegend=False,
-        ))
-        return
     fig.add_trace(go.Scattergeo(
         lon=route["lon"], lat=route["lat"], mode="lines+markers",
         line=dict(width=3, color=FOCAL),
@@ -392,18 +382,19 @@ def degree_chart(distribution, top_label, n_airports, focal_degree, focal_label)
 
 
 HUBS_LABEL_PX = 130    # fixed room for the airport names on the left
-HUBS_LABEL_CHARS = 21  # longer labels are shortened to fit in it
 
 
-def short_label(text, limit=HUBS_LABEL_CHARS):
-    """Shorten a bar label that would not fit in the fixed left margin."""
+def short_label(text, limit=14):
+    """Shorten a city name so that "City (IATA)" fits in the fixed left
+    margin: "Dallas-Fort Worth" -> "Dallas-Fort W…"."""
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def hubs_bar(top, focal, value_format, axis_title, notes=None):
     """Top airports by one metric; one focal bar, the others grey.
 
-    top:   DataFrame (iata, label, value), already sorted, biggest first.
+    top:   DataFrame (iata, label, value), already sorted, biggest first;
+           labels short enough for the margin (see short_label).
     focal: IATA code of the bar the title talks about.
     value_format: e.g. "{:,.0f}" or "{:.1%}".
     axis_title: what the values mean, e.g. "share of total PageRank".
@@ -416,7 +407,7 @@ def hubs_bar(top, focal, value_format, axis_title, notes=None):
     texts = [value_format.format(v) + (f" · {notes[c]}" if c in notes else "")
              for c, v in zip(top["iata"], top["value"])]
     fig = go.Figure(go.Bar(
-        x=top["value"], y=[short_label(t) for t in top["label"]], orientation="h",
+        x=top["value"], y=top["label"], orientation="h",
         marker_color=[FOCAL if c == focal else CONTEXT for c in top["iata"]],
         text=texts, textposition="outside", cliponaxis=False, hoverinfo="skip",
     ))
@@ -626,6 +617,13 @@ def network_state_map(airports):
     return fig
 
 
+def whole_steps_around(pct):
+    """The two whole % (slider steps) around a drop ending at pct:
+    14.0 -> (13, 14); 13.5 -> (13, 14)."""
+    after = int(np.ceil(pct))
+    return after - 1, after
+
+
 def experiment_chart(curves, pct, collapse_pct):
     """Line chart: % of airports closed -> % still in the main network."""
     x = curves["pct_closed"]
@@ -656,18 +654,16 @@ def experiment_chart(curves, pct, collapse_pct):
                            font=dict(color=label_color))
 
     # Collapse annotation: text in the empty lower-left area, arrow to the
-    # middle of the vertical drop of the hubs line.
-    before = curves.loc[curves["pct_closed"] < collapse_pct, "hubs"].iloc[-1]
-    after = curves.loc[curves["pct_closed"] == collapse_pct, "hubs"].iloc[0]
+    # middle of the vertical drop of the hubs line (from the previous point).
+    hubs = curves.set_index("pct_closed")["hubs"]
+    arrow_y = (hubs[hubs.index < collapse_pct].iloc[-1] + hubs[collapse_pct]) / 2
     # The text uses the slider's whole steps around the drop (e.g. 13% and
     # 14%), so it shows the same numbers as the tiles next to the chart.
-    step_after = int(np.ceil(collapse_pct))
-    step_before = step_after - 1
-    value = curves.set_index("pct_closed")["hubs"]
+    step_before, step_after = whole_steps_around(collapse_pct)
     fig.add_annotation(
-        x=collapse_pct - 0.25, y=(before + after) / 2,
+        x=collapse_pct - 0.25, y=arrow_y,
         ax=collapse_pct - 1.2, ay=20, axref="x", ayref="y",
-        text=(f"Hubs first: {value[step_before]:.0f}% → {value[step_after]:.0f}%"
+        text=(f"Hubs first: {hubs[step_before]:.0f}% → {hubs[step_after]:.0f}%"
               f"<br>between {step_before}% and {step_after}% closed"),
         arrowcolor=FOCAL, arrowwidth=1.5, font=dict(color=FOCAL),
         xanchor="right", align="right",
