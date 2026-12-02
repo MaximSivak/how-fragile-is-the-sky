@@ -445,7 +445,8 @@ def section_hubs():
         st.markdown("**Real airports have a heavy tail; a random network has none.**")
         st.plotly_chart(
             charts.degree_chart(distribution,
-                                f"{place_name(top_hub['iata'])}: {top_hub['degree']}"),
+                                f"{place_name(top_hub['iata'])}: {top_hub['degree']}",
+                                len(metrics)),
             width="stretch", config=charts.STATIC_MAP_CONFIG)
 
     with right:
@@ -479,9 +480,10 @@ def section_hubs():
         st.plotly_chart(charts.hubs_bar(top, focal, value_format, axis_title, notes),
                         width="stretch", config=charts.STATIC_MAP_CONFIG)
 
-    st.caption("Degree distribution on log-log axes; random baseline: Erdős–Rényi "
-               "graph with the same number of airports and routes (fixed seed). "
-               "Bridges: computed on the main network.")
+    st.caption("Each dot shows how many airports have exactly X direct "
+               "destinations. The bottom row are values held by a single "
+               "airport, e.g. Frankfurt with 356. Random baseline: Erdős–Rényi "
+               "graph with the same number of airports and routes (fixed seed).")
 
 
 # Preset scenarios for section 3 (ISO country codes), in display order.

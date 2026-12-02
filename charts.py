@@ -299,12 +299,21 @@ SECTION2_HEIGHT = 380
 RANDOM_SERIES = "#ADB5BD"
 
 
-def degree_chart(distribution, top_label):
+def degree_hover(degree, share, n_airports):
+    """Hover text, e.g. "16 destinations: 42 airports (1.1%)", "1 airport"."""
+    n = round(share * n_airports)
+    airports = "1 airport" if n == 1 else f"{n:,} airports"
+    destinations = "1 destination" if degree == 1 else f"{degree} destinations"
+    return f"{destinations}: {airports} ({100 * share:.2f}%)"
+
+
+def degree_chart(distribution, top_label, n_airports):
     """Log-log scatter: share of airports with k direct destinations.
 
     distribution: DataFrame (network "real"/"random", degree, share).
     top_label:    text for the real network's rightmost point, e.g.
                   "Frankfurt: 356".
+    n_airports:   number of airports, to turn shares into counts for the hover.
     On log axes Plotly places annotations in log10 units, hence np.log10.
     """
     fig = go.Figure()
@@ -316,8 +325,9 @@ def degree_chart(distribution, top_label):
             x=part["degree"], y=part["share"], mode="markers", name=name,
             marker=dict(size=7, color=color, opacity=0.85,
                         line=dict(width=0.5, color="white")),
-            hovertemplate=(f"{name}<br>%{{x}} destinations: "
-                           "%{y:.2%} of airports<extra></extra>"),
+            text=[degree_hover(d, s, n_airports)
+                  for d, s in zip(part["degree"], part["share"])],
+            hovertemplate=f"{name}<br>%{{text}}<extra></extra>",
         ))
 
     # Direct labels instead of a legend.
