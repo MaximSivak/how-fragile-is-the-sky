@@ -698,14 +698,13 @@ def section_experiment(curves):
     st.write(
         "We closed airports step by step in three ways: at random, biggest "
         "hubs first (the \"Destinations\" ranking from section 2), and best "
-        "bridges first (the \"Bridges\" ranking). The main network is the "
-        "largest group of airports that can still reach each other. "
-        "Random failures degrade the "
+        "bridges first (the \"Bridges\" ranking). Random failures degrade the "
         "network slowly: after closing "
         f"{collapse_pct:.0f}% of airports at random, {at_collapse['random_mean']:.0f}% "
-        "are still connected. Closing bridges hurts first, closing hubs causes "
-        f"the collapse. Between {step_before}% and {step_after}% of airports "
-        f"closed, the main network collapses from {hubs_before:.0f}% to "
+        "are still in the main network (the largest group of airports that "
+        "can still reach each other). Closing bridges hurts first, closing hubs "
+        f"causes the collapse: between {step_before}% and {step_after}% of "
+        f"airports closed, the main network shrinks from {hubs_before:.0f}% to "
         f"{hubs_after:.0f}% of airports."
     )
 
