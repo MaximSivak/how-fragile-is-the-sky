@@ -299,55 +299,81 @@ SECTION2_HEIGHT = 380
 RANDOM_SERIES = "#ADB5BD"
 
 
-def degree_hover(degree, share, n_airports):
-    """Hover text, e.g. "16 destinations: 42 airports (1.1%)", "1 airport"."""
-    n = round(share * n_airports)
-    airports = "1 airport" if n == 1 else f"{n:,} airports"
+def degree_hover(degree, airports):
+    """Hover text, e.g. "16 destinations: 44 airports", "356 ...: 1 airport"."""
     destinations = "1 destination" if degree == 1 else f"{degree} destinations"
-    return f"{destinations}: {airports} ({100 * share:.2f}%)"
+    count = "1 airport" if airports == 1 else f"{airports:,} airports"
+    return f"{destinations}: {count}"
 
 
-def degree_chart(distribution, top_label, n_airports):
-    """Log-log scatter: share of airports with k direct destinations.
+def degree_chart(distribution, top_label, n_airports, focal_degree, focal_label):
+    """Log-log scatter: number of airports with exactly k direct destinations.
 
     distribution: DataFrame (network "real"/"random", degree, share).
     top_label:    text for the real network's rightmost point, e.g.
                   "Frankfurt: 356".
-    n_airports:   number of airports, to turn shares into counts for the hover.
+    n_airports:   number of airports (the same in both networks): the saved
+                  shares times n_airports give the numbers of airports.
+    focal_degree, focal_label: the point highlighted in orange, the same
+                  airport as the orange bar next to this chart (e.g. 254 and
+                  "Atlanta: 254 destinations").
     On log axes Plotly places annotations in log10 units, hence np.log10.
     """
+    distribution = distribution.assign(
+        airports=(distribution["share"] * n_airports).round().astype(int))
     fig = go.Figure()
     series = [("random", RANDOM_SERIES, "Random network (same size)"),
               ("real", ACCENT, "Real network")]
     for network, color, name in series:
         part = distribution[distribution["network"] == network]
         fig.add_trace(go.Scatter(
-            x=part["degree"], y=part["share"], mode="markers", name=name,
+            x=part["degree"], y=part["airports"], mode="markers", name=name,
             marker=dict(size=7, color=color, opacity=0.85,
                         line=dict(width=0.5, color="white")),
-            text=[degree_hover(d, s, n_airports)
-                  for d, s in zip(part["degree"], part["share"])],
+            text=[degree_hover(d, a) for d, a in zip(part["degree"], part["airports"])],
             hovertemplate=f"{name}<br>%{{text}}<extra></extra>",
         ))
 
     # Direct labels instead of a legend.
     real = distribution[distribution["network"] == "real"]
     random_ = distribution[distribution["network"] == "random"]
-    peak = random_.loc[random_["share"].idxmax()]
-    fig.add_annotation(x=np.log10(peak["degree"]), y=np.log10(peak["share"]),
+    peak = random_.loc[random_["airports"].idxmax()]
+    fig.add_annotation(x=np.log10(peak["degree"]), y=np.log10(peak["airports"]),
                        text="Random network (same size)", showarrow=False,
                        xanchor="left", yanchor="bottom", xshift=8, yshift=4,
                        font=dict(color=TEXT_SECONDARY, size=12))
-    fig.add_annotation(x=np.log10(2), y=np.log10(real.loc[real["degree"] == 2, "share"].iloc[0]),
+    fig.add_annotation(x=np.log10(2),
+                       y=np.log10(real.loc[real["degree"] == 2, "airports"].iloc[0]),
                        text="Real network", showarrow=False, xanchor="left",
                        yanchor="bottom", xshift=6, yshift=6,
                        font=dict(color=ACCENT, size=12))
 
-    # Arrow to the airport with the most destinations.
+    # The airport with the most destinations is always labelled; in orange
+    # only when it is also the highlighted airport.
     top = real.loc[real["degree"].idxmax()]
-    fig.add_annotation(x=np.log10(top["degree"]), y=np.log10(top["share"]),
-                       ax=-10, ay=-120, text=top_label, arrowcolor=TEXT_SECONDARY,
-                       arrowwidth=1, font=dict(color=TEXT, size=12))
+    top_is_focal = top["degree"] == focal_degree
+    top_color = FOCAL if top_is_focal else TEXT_SECONDARY
+    fig.add_annotation(x=np.log10(top["degree"]), y=np.log10(top["airports"]),
+                       ax=-10, ay=-120, text=top_label, arrowcolor=top_color,
+                       arrowwidth=1, font=dict(color=top_color, size=12))
+
+    # Highlighted point: orange and a bit bigger, like the orange bar in the
+    # chart next to this one.
+    focal = real[real["degree"] == focal_degree].iloc[0]
+    fig.add_trace(go.Scatter(
+        x=[focal["degree"]], y=[focal["airports"]], mode="markers",
+        marker=dict(size=10, color=FOCAL, line=dict(width=1, color="white")),
+        text=[degree_hover(focal["degree"], focal["airports"])],
+        hovertemplate="Real network<br>%{text}<extra></extra>",
+    ))
+    if not top_is_focal:
+        # Label in an empty area: points far right (e.g. Atlanta, 254) get
+        # it up-left, points in the middle (e.g. Anchorage, 54) up-right,
+        # away from the dense cloud. The white halo keeps it readable.
+        ax, ay = (-60, -95) if focal_degree > 150 else (60, -75)
+        fig.add_annotation(x=np.log10(focal["degree"]), y=np.log10(focal["airports"]),
+                           ax=ax, ay=ay, text=focal_label, arrowcolor=FOCAL,
+                           arrowwidth=1, font=dict(color=FOCAL, size=12, shadow=HALO))
 
     fig.update_layout(
         template="simple_white", height=SECTION2_HEIGHT, showlegend=False,
@@ -356,9 +382,9 @@ def degree_chart(distribution, top_label, n_airports):
         xaxis=dict(type="log", title="Direct destinations per airport (log scale)",
                    tickvals=[1, 2, 5, 10, 20, 50, 100, 200, 500],
                    gridcolor=GRID, showgrid=True),
-        yaxis=dict(type="log", title="Share of airports (log scale)",
-                   tickvals=[0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3],
-                   ticktext=["0.03%", "0.1%", "0.3%", "1%", "3%", "10%", "30%"],
+        yaxis=dict(type="log", title="Number of airports (log scale)",
+                   tickvals=[1, 3, 10, 30, 100, 300, 1000],
+                   ticktext=["1", "3", "10", "30", "100", "300", "1,000"],
                    gridcolor=GRID, showgrid=True),
         font=dict(color=TEXT),
     )

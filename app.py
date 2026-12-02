@@ -236,7 +236,7 @@ def hero(routes, airports):
     # Navigation: links to the anchors of the section headers.
     st.markdown(
         "[1 · The world is small](#world-small) → "
-        "[2 · Hubs make it small](#hubs) → "
+        "[2 · Hubs make the world small](#hubs) → "
         "[3 · Close a country](#close-a-country) → "
         "[4 · Break the hubs](#break-the-hubs)"
     )
@@ -422,8 +422,17 @@ HUB_MODES = {
 }
 
 
+def hub_focal(mode, metrics):
+    """The airport highlighted in orange in section 2, in BOTH charts:
+    no. 1 by destinations or by PageRank, and Anchorage for bridges."""
+    if mode == "Bridges":
+        return "ANC"
+    column = HUB_MODES[mode][0]
+    return metrics.loc[metrics[column].idxmax(), "iata"]
+
+
 def section_hubs():
-    st.header("2 · Hubs make it small", anchor="hubs")
+    st.header("2 · Hubs make the world small", anchor="hubs")
     st.subheader("Most airports have a handful of routes; a few hundred hubs "
                  "connect them all.")
 
@@ -433,12 +442,22 @@ def section_hubs():
     random_max = distribution.loc[distribution["network"] == "random", "degree"].max()
     st.write(
         f"The median airport has direct flights to just "
-        f"{metrics['degree'].median():.0f} destinations; "
+        f"{metrics['degree'].median():.0f} destinations, and only "
+        f"{(metrics['degree'] >= 100).sum()} airports have 100 or more; "
         f"{place_name(top_hub['iata'])} has {top_hub['degree']}. In a random "
         "network of the same size, the biggest airport would have about "
-        f"{random_max}. Only {(metrics['degree'] >= 100).sum()} airports have "
-        "100 or more destinations."
+        f"{random_max}."
     )
+
+    # The mode control is drawn in the right column, AFTER the left chart,
+    # but the left chart highlights the same airport: read the mode from
+    # st.session_state (Destinations on the first visit).
+    mode = st.session_state.get("hub_mode") or "Destinations"
+    focal = hub_focal(mode, metrics)
+    focal_degree = int(metrics.loc[metrics["iata"] == focal, "degree"].iloc[0])
+    sharing = int((metrics["degree"] == focal_degree).sum())   # airports at that point
+    focal_label = (f"{place_name(focal)}: {focal_degree} destinations" if sharing == 1
+                   else f"incl. {place_name(focal)} ({focal_degree})")
 
     left, right = st.columns(2)
     with left:
@@ -446,13 +465,12 @@ def section_hubs():
         st.plotly_chart(
             charts.degree_chart(distribution,
                                 f"{place_name(top_hub['iata'])}: {top_hub['degree']}",
-                                len(metrics)),
+                                len(metrics), focal_degree, focal_label),
             width="stretch", config=charts.STATIC_MAP_CONFIG)
 
     with right:
-        mode = st.segmented_control("Rank airports by", list(HUB_MODES),
-                                    default="Destinations", key="hub_mode")
-        mode = mode or "Destinations"     # None if the reader un-clicks
+        st.segmented_control("Rank airports by", list(HUB_MODES),
+                             default="Destinations", key="hub_mode")
         column, explanation, value_format, axis_title = HUB_MODES[mode]
         st.caption(explanation)
 
@@ -465,25 +483,22 @@ def section_hubs():
         notes = {}
         if mode == "Destinations":
             title = f"{place_name(first)} connects to more airports than any other."
-            focal = first
         elif mode == "Importance":
             title = (f"By PageRank, {place_name(first)} and {place_name(second)} "
                      "are the most central airports.")
-            focal = first
         else:
             title = ("Anchorage is small but irreplaceable: it is the gateway "
                      "to Alaska.")
-            focal = "ANC"
-            anc_degree = metrics.loc[metrics["iata"] == "ANC", "degree"].iloc[0]
-            notes = {"ANC": f"only {anc_degree} destinations"}
+            notes = {focal: f"only {focal_degree} destinations"}
         st.markdown(f"**{title}**")
         st.plotly_chart(charts.hubs_bar(top, focal, value_format, axis_title, notes),
                         width="stretch", config=charts.STATIC_MAP_CONFIG)
 
     st.caption("Each dot shows how many airports have exactly X direct "
-               "destinations. The bottom row are values held by a single "
-               "airport, e.g. Frankfurt with 356. Random baseline: Erdős–Rényi "
-               "graph with the same number of airports and routes (fixed seed).")
+               "destinations. The bottom row are airports that are unique in "
+               "their number of destinations, e.g. Frankfurt with 356. Random "
+               "baseline: Erdős–Rényi graph with the same number of airports and "
+               "routes (fixed seed).")
 
 
 # Preset scenarios for section 3 (ISO country codes), in display order.
