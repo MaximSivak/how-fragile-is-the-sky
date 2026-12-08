@@ -22,7 +22,7 @@ biggest hubs are closed. What matters is *which* airports close, not *where*.
    conda env create -f environment.yml
    conda activate dataviz
    ```
-3. Download `AeroSCOPE_global_aviation_traffic_dataset_26_09.csv` (67 MB) from
+3. Download the AeroSCOPE global aviation traffic CSV (~67 MB) from
    [Zenodo](https://zenodo.org/records/10125899) and put it in the project folder
    (next to `app.py`).
 4. Prepare the data and the slow calculations, in this order:

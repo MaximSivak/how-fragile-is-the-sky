@@ -1,6 +1,7 @@
 """Clean the raw AeroSCOPE 2019 dataset and save two small files.
 
-Input:  AeroSCOPE_global_aviation_traffic_dataset_26_09.csv (raw, ~67 MB)
+Input:  the raw AeroSCOPE CSV from Zenodo (~67 MB), any AeroSCOPE*.csv file
+        in the project folder
 Output: data/routes.csv   - one row per directed airport pair (A -> B):
                             seats and passengers per year
         data/airports.csv - one row per airport (code, names, coordinates,
@@ -14,7 +15,7 @@ from urllib.request import urlretrieve
 import pandas as pd
 import pycountry
 
-RAW_FILE = "AeroSCOPE_global_aviation_traffic_dataset_26_09.csv"
+RAW_PATTERN = "AeroSCOPE*.csv"   # the Zenodo file name contains a date
 OUT_DIR = Path("data")
 
 # City and airport names (open data, downloaded automatically if missing).
@@ -39,6 +40,18 @@ COLUMNS = [
     "arrival_lon", "arrival_lat", "arrival_country", "arrival_continent",
     "seats", "distance_km", "rpk",
 ]
+
+
+def find_raw_file():
+    """The one AeroSCOPE*.csv in the project folder; a clear error otherwise."""
+    files = sorted(Path(".").glob(RAW_PATTERN))
+    if not files:
+        raise SystemExit("No AeroSCOPE*.csv found in the project folder. "
+                         "Download it from https://zenodo.org/records/10125899")
+    if len(files) > 1:
+        raise SystemExit("Several AeroSCOPE*.csv files found, keep only one: "
+                         + ", ".join(f.name for f in files))
+    return files[0]
 
 
 def load_raw(path):
@@ -156,7 +169,9 @@ def iso3(code):
 
 
 def main():
-    raw = load_raw(RAW_FILE)
+    raw_file = find_raw_file()
+    print(f"Reading {raw_file.name}")
+    raw = load_raw(raw_file)
     df = clean(raw)
     routes = build_routes(df)
     airports = add_names(build_airports(df, routes))
