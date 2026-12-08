@@ -1,63 +1,95 @@
 # How fragile is the sky?
 
-An explorable explanation of the resilience of the global air network
-(Data Visualisation, LUISS, 2026).
+An explorable explanation of the world air network's robustness.
+
+**Question.** What happens to the world's air network when skies close?
+The reader closes whole countries, or the biggest hubs everywhere, and sees
+which airports lose their connections, how many passengers are affected and
+how the trip from Rome (FCO) changes.
+
+**Main takeaway.** The network is a "small world" held together by a few
+hundred hubs: it barely notices random closures, but breaks apart when its
+biggest hubs are closed. What matters is *which* airports close, not *where*.
+
+![Section 1: the world from Rome](docs/screenshot_rome.png)
+![Section 4: random closures vs closing the hubs](docs/screenshot_experiment.png)
 
 ## How to run
 
-1. Create the environment (Anaconda):
+1. Clone the repository (or unzip the project folder) and open a terminal in it.
+2. Create and activate the environment (Anaconda, ~5 min):
    ```
    conda env create -f environment.yml
    conda activate dataviz
    ```
-2. Download the AeroSCOPE dataset (see below), put the CSV in the project folder
-   and run, in this order:
+3. Download `AeroSCOPE_global_aviation_traffic_dataset_26_09.csv` (67 MB) from
+   [Zenodo](https://zenodo.org/records/10125899) and put it in the project folder
+   (next to `app.py`).
+4. Prepare the data and the slow calculations, in this order:
    ```
-   python prepare_data.py
-   python precompute_hubs.py
-   python precompute_robustness.py
+   python prepare_data.py           # ~10 s, downloads airport names (OurAirports)
+   python precompute_hubs.py        # ~1 min, exact betweenness
+   python precompute_robustness.py  # ~5 s, simulated closures
    ```
-   The last two scripts save slow calculations for the app: hub metrics such
-   as betweenness (~1 minute) and simulated airport closures (~10 seconds,
-   it uses the betweenness from the previous step).
-3. Start the app:
+5. Start the app; it opens in the browser at http://localhost:8501:
    ```
    streamlit run app.py
    ```
-4. Optional: `python eda.py` prints basic network metrics (components,
-   degrees, average path, diameter, clustering) for the real network and a
-   random network of the same size. The app does not depend on it.
 
-Once the data files exist, the app works **offline**: the map outlines are
-served from `static/topojson/` (see `.streamlit/config.toml`) instead of
-Plotly's CDN.
+Step 4 needs internet once (airport names); after it the app works offline.
+Optional: `python eda.py` prints basic network metrics (path length,
+diameter, clustering) for the real and a random network.
 
-## Data source
+## Project structure
 
-- **AeroSCOPE global aviation traffic dataset (2019)**:
-  https://zenodo.org/records/10125899
-- Paper: https://doi.org/10.59490/joas.2024.7365
-- Airport, city and country names: OurAirports, https://ourairports.com/data/
-  (public domain, downloaded automatically by `prepare_data.py`)
-- Map outlines: Plotly's world TopoJSON files (https://cdn.plot.ly/un/),
-  stored in `static/topojson/`
+| File | Role |
+|---|---|
+| `prepare_data.py` | Cleans the raw AeroSCOPE CSV → `data/routes.csv`, `data/airports.csv` |
+| `network.py` | Network calculations: graph, shortest routes, closures, country losses |
+| `precompute_hubs.py` | Degree, PageRank, betweenness; real vs random degree distribution |
+| `precompute_robustness.py` | Closure experiment (random / hubs first / bridges first) |
+| `charts.py` | Colours and all Plotly charts and maps |
+| `app.py` | The Streamlit page: texts, controls, layout |
+| `eda.py` | Exploratory metrics (the app does not depend on it) |
+| `static/` | Hero image and map outlines (served locally, for offline use) |
 
-The raw CSV (~67 MB) is not stored in this repository.
+## Data and methods
 
-## Data preparation
+- **Flights:** AeroSCOPE 2019, one row per route × airline × aircraft. Summed
+  per airport pair; passengers = revenue passenger-km / distance. Routes with
+  fewer than 1,000 seats per year are removed (~40% of routes, ~0.15% of
+  seats). Ulaanbaatar's two codes (UBN, ULN) are merged. CO₂ columns are not used.
+- **Names and countries:** OurAirports; ISO-3 country codes with pycountry.
+- **Network:** airports are nodes, routes are undirected edges (NetworkX):
+  3,797 airports, 35,218 routes, main network of 3,756 airports.
+- **Metrics:** degree, PageRank weighted by passengers, exact betweenness.
+  Baseline: Erdős–Rényi random graph with the same number of nodes and edges
+  (seed 42).
+- **Routes:** fewest flights; among equally short routes, the one with most seats.
+- **Robustness:** share of airports still in the largest connected component
+  while airports are closed. "Hubs first" (degree) and "Bridges first"
+  (betweenness) use a fixed order computed once on the intact network;
+  random closures are repeated 10 times.
 
-`prepare_data.py` reads the raw CSV and writes two small files to `data/`:
+## Limitations
 
-- `routes.csv`: one row per directed airport pair, with yearly seats and
-  estimated passengers (`rpk / distance_km`).
-- `airports.csv`: airport code, name, city, coordinates, country and continent.
+- 2019 data (before COVID and the 2022 closures): scenarios are hypothetical.
+- Overflights are not modelled: a closed country has no take-offs or landings.
+- Passengers are counted per flight segment, not per origin–destination trip.
+- Part of the routes are model estimates; accuracy is better at country level.
+- Small and private aviation and cargo are not included; nodes are airports, not cities.
+- The "2010 ash cloud" preset approximates the real closure map.
 
-Cleaning steps: rows without coordinates or country are dropped, as well as
-loops (same departure and arrival airport). Ulaanbaatar's two codes (UBN for
-domestic, ULN for international flights) are merged into ULN. Routes with fewer than 1,000
-seats per year are removed as noise (~40% of routes, ~0.15% of seats).
-CO₂ and fuel columns are not used.
+## Sources
 
-```
-python prepare_data.py
-```
+- AeroSCOPE global aviation traffic dataset (2019):
+  [zenodo.org/records/10125899](https://zenodo.org/records/10125899).
+  Paper: Salgas et al. (2024), *Journal of Open Aviation Science*,
+  [doi.org/10.59490/joas.2024.7365](https://doi.org/10.59490/joas.2024.7365)
+- Airport, city and country names: [OurAirports](https://ourairports.com/data/) (public domain)
+- Country codes: [pycountry](https://pypi.org/project/pycountry/)
+- Map outlines: Plotly world TopoJSON ([cdn.plot.ly/un](https://cdn.plot.ly/un/)), stored in `static/topojson/`
+
+## Author
+
+Maksim Sivak, LUISS Guido Carli, Data Visualisation, 2026.
