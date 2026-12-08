@@ -201,8 +201,7 @@ def hero(routes, airports):
     # used above to limit the width of the text.
     with st.container(key="hero_text"):
         st.title("How fragile is the sky?")
-        st.markdown("*What happens to the world's air network when skies close, "
-                    "starting from Rome.*")
+        st.markdown("*What happens to the world's air network when skies close?*")
         st.write(
             "In April 2010, a volcanic ash cloud from Iceland grounded flights "
             "across most of Europe for days. Skies close more often than we "
