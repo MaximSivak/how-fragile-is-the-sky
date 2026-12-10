@@ -9,34 +9,45 @@ how the trip from Rome (FCO) changes.
 
 **Main takeaway.** The network is a "small world" held together by a few
 hundred hubs: it barely notices random closures, but breaks apart when its
-biggest hubs are closed. What matters is *which* airports close, not *where*.
+biggest hubs are closed. Closing one country hurts. Closing the hubs everywhere breaks it.
 
 ![Section 1: the world from Rome](docs/screenshot_rome.png)
 ![Section 4: random closures vs closing the hubs](docs/screenshot_experiment.png)
 
 ## How to run
 
+### Quick start (processed data is included)
+
 1. Clone the repository (or unzip the project folder) and open a terminal in it.
-2. Create and activate the environment (Anaconda, ~5 min):
+2. Install the packages, with pip:
+   ```
+   pip install -r requirements.txt
+   ```
+   or with Anaconda (~5 min):
    ```
    conda env create -f environment.yml
    conda activate dataviz
    ```
-3. Download the AeroSCOPE global aviation traffic CSV (~67 MB) from
+3. Start the app; it opens in the browser at http://localhost:8501 and works offline:
+   ```
+   streamlit run app.py
+   ```
+
+### Rebuild the data from scratch (optional)
+
+The processed files in `data/` are already in the repository. To recreate them:
+
+1. Download the AeroSCOPE global aviation traffic CSV (~67 MB) from
    [Zenodo](https://zenodo.org/records/10125899) and put it in the project folder
    (next to `app.py`).
-4. Prepare the data and the slow calculations, in this order:
+2. Prepare the data and the slow calculations, in this order:
    ```
    python prepare_data.py           # ~10 s, downloads airport names (OurAirports)
    python precompute_hubs.py        # ~1 min, exact betweenness
    python precompute_robustness.py  # ~5 s, simulated closures
    ```
-5. Start the app; it opens in the browser at http://localhost:8501:
-   ```
-   streamlit run app.py
-   ```
 
-Step 4 needs internet once (airport names); after it the app works offline.
+Step 2 needs internet once (airport names).
 Optional: `python eda.py` prints basic network metrics (path length,
 diameter, clustering) for the real and a random network.
 

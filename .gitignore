@@ -1,6 +1,6 @@
-# Raw data (download from Zenodo, see README)
-*.csv
-data/
+# Raw data (download from Zenodo, see README); processed data/*.csv is committed
+AeroSCOPE*.csv
+data/external/
 
 # Python
 __pycache__/
